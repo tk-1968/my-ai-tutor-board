@@ -468,6 +468,7 @@
         </div>
       </div>
       <div class="top-actions">
+        <button id="openChromeBtn" type="button" class="btn btn-sm hidden" title="iPadのGoogle Chromeで開く">🌐 Chromeで開く</button>
         <button id="themeBtn" type="button" class="btn btn-sm" title="ライト / ダーク切替">🌓 テーマ</button>
         <button id="settingsBtn" type="button" class="btn btn-sm">⚙️ 設定</button>
       </div>
@@ -1628,6 +1629,43 @@
       showToast(`PNGを保存しました（${filename}）`);
     });
 
+    // ==================== iPAD CHROME HANDOFF ====================
+    function isIOSDevice() {
+      const ua = navigator.userAgent || "";
+      return /iPad|iPhone|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    }
+
+    function isChromeIOS() {
+      return /CriOS/i.test(navigator.userAgent || "");
+    }
+
+    function buildChromeUrl() {
+      const scheme = window.location.protocol === "https:" ? "googlechromes://" : "googlechrome://";
+      const payload = {
+        u: currentProblem.u || "MATH",
+        t: currentProblem.t || "",
+        b: currentProblem.b || ""
+      };
+      if (currentProblem.h) payload.h = currentProblem.h;
+      if (driveFolderUrl && /^https:\/\/drive\.google\.com\//.test(driveFolderUrl)) payload.d = driveFolderUrl;
+      const goalEl = document.getElementById("goalSubText");
+      if (goalEl && goalEl.textContent) payload.g = goalEl.textContent;
+
+      const parts = [`p=${encodeBase64UrlJson(payload)}`];
+      if (isValidGasUrl(gasWebhookUrl) && gasSecretToken) {
+        parts.push(`cfg=${encodeBase64UrlJson({
+          gasUrl: gasWebhookUrl,
+          gasToken: gasSecretToken,
+          driveUrl: driveFolderUrl
+        })}`);
+      }
+      return `${scheme}${window.location.host}${window.location.pathname}#${parts.join("&")}`;
+    }
+
+    document.getElementById("openChromeBtn").addEventListener("click", () => {
+      window.location.href = buildChromeUrl();
+    });
+
     // ==================== BOOTSTRAP ====================
     function init() {
       try {
@@ -1660,6 +1698,20 @@
       updateDriveLinkUI();
       loadFromHash();
       resizeCanvas();
+
+      if (isIOSDevice() && !isChromeIOS()) {
+        document.getElementById("openChromeBtn").classList.remove("hidden");
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("open") === "chrome") {
+          const chromeUrl = buildChromeUrl();
+          params.delete("open");
+          const qs = params.toString();
+          try {
+            history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash);
+          } catch (_) {}
+          window.location.href = chromeUrl;
+        }
+      }
 
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js").catch(() => {});
