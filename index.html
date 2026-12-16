@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="AI学習ボード" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>My AI Tutor 学習ボード</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --surface: #f8fafc;
+      --border: #cbd5e1;
+      --border-soft: #e2e8f0;
+      --fg: #0f172a;
+      --muted: #475569;
+      --placeholder: #94a3b8;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-fg: #ffffff;
+      --success: #15803d;
+      --warning: #b45309;
+      --danger: #dc2626;
+      --link: #1d4ed8;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+    html[data-theme="dark"] {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --surface: #0b1220;
+      --border: #334155;
+      --border-soft: #1e293b;
+      --fg: #f8fafc;
+      --muted: #94a3b8;
+      --placeholder: #64748b;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --primary-fg: #ffffff;
+      --success: #4ade80;
+      --warning: #fbbf24;
+      --danger: #f87171;
+      --link: #60a5fa;
+      --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100%;
+    }
+    body {
+      padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    }
+
+    .app {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 12px 14px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--primary);
+      color: var(--primary-fg);
+      font-weight: 800;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-title { font-weight: 700; font-size: 15px; line-height: 1.2; }
+    .brand-sub { font-size: 12px; color: var(--muted); }
+    .top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+    /* Buttons & Inputs */
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      border-radius: 9px;
+      padding: 7px 11px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: opacity 0.12s, background 0.12s, border-color 0.12s;
+    }
+    .btn:active { opacity: 0.78; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-fg);
+    }
+    .btn-danger { color: var(--danger); }
+    .btn-link { color: var(--link); }
+    .btn[data-active="true"] {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-fg);
+    }
+    .btn-sm { padding: 5px 9px; font-size: 12px; }
+
+    select, input[type="text"], input[type="url"], textarea {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      border-radius: 9px;
+      padding: 7px 10px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    select { padding: 6px 8px; }
+    textarea { width: 100%; resize: vertical; }
+
+    /* Problem Panel */
+    .problem-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .problem-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1 1 240px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--primary);
+      color: var(--primary-fg);
+      flex-shrink: 0;
+    }
+    .problem-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .problem-box {
+      margin-top: 10px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+    }
+    .problem-body {
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .math-inline {
+      font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+      font-size: 1.15em;
+    }
+    .frac {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      vertical-align: middle;
+      margin: 0 0.2em;
+      line-height: 1.15;
+    }
+    .frac-num {
+      border-bottom: 1.8px solid currentColor;
+      padding: 0 0.35em 0.08em;
+    }
+    .frac-den {
+      padding: 0.08em 0.35em 0;
+    }
+    .problem-footer {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .hint-box {
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .hint-label { color: var(--warning); font-weight: 700; margin-right: 4px; }
+
+    /* Focus Mode collapses non-essential chrome */
+    body.focus-mode .topbar { display: none; }
+    body.focus-mode .problem-extra { display: none; }
+    body.focus-mode .problem-box { margin-top: 6px; padding: 8px 12px; }
+    body.focus-mode .problem-body { font-size: 16px; }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .tool-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .divider {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 2px;
+    }
+    .color-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: 2px solid var(--border);
+      background: var(--surface);
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .color-btn[data-active="true"] {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+    }
+    .color-dot {
+      width: 17px;
+      height: 17px;
+      border-radius: 999px;
+      display: block;
+    }
+
+    /* Canvas */
+    .canvas-wrap {
+      position: relative;
+      margin-top: 10px;
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      overflow: hidden;
+    }
+    #drawCanvas {
+      display: block;
+      width: 100%;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    #drawCanvas.pen-only {
+      touch-action: pan-y;
+    }
+    .canvas-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      user-select: none;
+      color: var(--placeholder);
+      font-size: 14px;
+      text-align: center;
+      padding: 16px;
+    }
+
+    /* Submit Footer */
+    .submit-row {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .memo-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .memo-row input[type="text"] { flex: 1 1 240px; }
+    .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .toast {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--success);
+      min-height: 18px;
+    }
+
+    /* History Grid */
+    .history-grid {
+      margin-top: 8px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .history-item {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .history-item img {
+      width: 100%;
+      height: 124px;
+      object-fit: contain;
+      background: #ffffff;
+      border-radius: 6px;
+      border: 1px solid var(--border-soft);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal {
+      width: 100%;
+      max-width: 520px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .hidden { display: none !important; }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+
+    <!-- Top Header -->
+    <header class="card topbar">
+      <div class="brand">
+        <div class="logo">Σ</div>
+        <div>
+          <div class="brand-title">My AI Tutor 学習ボード</div>
+          <div id="goalSubText" class="brand-sub">iPad手書き・Googleドライブ履歴連携ボード</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="themeBtn" type="button" class="btn btn-sm" title="ライト / ダーク切替">🌓 テーマ</button>
+        <button id="settingsBtn" type="button" class="btn btn-sm">⚙️ 設定</button>
+      </div>
+    </header>
+
+    <!-- Problem Card -->
+    <section class="card">
+      <div class="problem-head">
+        <div class="problem-title-wrap">
+          <span id="unitBadge" class="badge">NOTE</span>
+          <h1 id="problemTitle" class="problem-title">問題待機中（自由メモモード）</h1>
+        </div>
+        <div class="tool-group">
+          <select id="recentProblemsSelect" aria-label="最近の問題">
+            <option value="">最近の問題...</option>
+          </select>
+          <button id="editProblemBtn" type="button" class="btn btn-sm">📝 編集</button>
+          <button id="focusModeBtn" type="button" class="btn btn-sm" data-active="false">⛶ 集中モード</button>
+        </div>
+      </div>
+
+      <div id="problemBox" class="problem-box">
+        <div id="problemBody" class="problem-body">AI先生のチャットから問題リンクをタップすると、ここに問題とヒントが自動で表示されます。このまま自由ノートとしても使えます。</div>
+      </div>
+
+      <div class="problem-footer problem-extra">
+        <button id="hintToggleBtn" type="button" class="btn btn-sm btn-link hidden">💡 ヒントを見る</button>
+        <span class="muted">iPad Safari の共有 →「ホーム画面に追加」で別アプリのように起動できます</span>
+      </div>
+      <div id="hintBox" class="hint-box hidden">
+        <span class="hint-label">ヒント：</span><span id="hintText"></span>
+      </div>
+    </section>
+
+    <!-- Handwriting Board Card -->
+    <section class="card">
+      <div class="toolbar">
+        <div class="tool-group">
+          <button id="penOnlyBtn" type="button" class="btn btn-sm" data-active="false"
+                  title="ONにすると指タッチでの誤描画を防ぎ、スタイラスペンのみ描画できます（マウス操作も有効）">
+            ✋ ペン専用 OFF
+          </button>
+
+          <span class="divider"></span>
+
+          <button id="toolPenBtn" type="button" class="btn btn-sm" data-active="true">✏️ ペン</button>
+          <button id="toolMarkerBtn" type="button" class="btn btn-sm" data-active="false">🖍 マーカー</button>
+          <button id="toolEraserBtn" type="button" class="btn btn-sm" data-active="false">🧹 消しゴム</button>
+
+          <span class="divider"></span>
+
+          <button type="button" class="color-btn" data-color="default" data-active="true" title="標準インク">
+            <span class="color-dot" style="background: var(--fg);"></span>
+          </button>
+          <button type="button" class="color-btn" data-color="blue" data-active="false" title="青">
+            <span class="color-dot" style="background: #2563eb;"></span>
+          </button>
+          <button type="button" class="color-btn" data-color="red" data-active="false" title="赤">
+            <span class="color-dot" style="background: #dc2626;"></span>
+          </button>
+          <button type="button" class="color-btn" data-color="green" data-active="false" title="緑">
+            <span class="color-dot" style="background: #16a34a;"></span>
+          </button>
+
+          <select id="strokeWidthSelect" aria-label="太さ">
+            <option value="2">細</option>
+            <option value="3.5" selected>中</option>
+            <option value="6.5">太</option>
+          </select>
+
+          <select id="paperModeSelect" aria-label="用紙">
+            <option value="grid" selected>方眼</option>
+            <option value="ruled">罫線</option>
+            <option value="plain">無地</option>
+          </select>
+
+          <select id="canvasHeightSelect" aria-label="ボード高さ">
+            <option value="520">標準</option>
+            <option value="720" selected>広め (iPad)</option>
+            <option value="960">大画面</option>
+          </select>
+        </div>
+
+        <div class="tool-group">
+          <button id="undoBtn" type="button" class="btn btn-sm" disabled>↩ 戻す</button>
+          <button id="redoBtn" type="button" class="btn btn-sm" disabled>↪ やり直す</button>
+          <button id="clearBtn" type="button" class="btn btn-sm btn-danger">🗑 全消去</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="drawCanvas"></canvas>
+        <div id="emptyHint" class="canvas-placeholder">ここに途中式を書いてください（iPadペン・マウス対応）</div>
+      </div>
+
+      <div class="submit-row">
+        <div class="memo-row">
+          <input id="memoInput" type="text" placeholder="AI先生へのメモ（任意）：例「2行目の符号が合っているか見たい」" />
+          <label class="muted" style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+            <input id="includeProblemCheck" type="checkbox" checked />
+            PNGに問題文と日時を合成
+          </label>
+        </div>
+
+        <div class="action-row">
+          <div class="tool-group">
+            <button id="sharePngBtn" type="button" class="btn btn-primary">📤 Driveへ保存・共有（PNG）</button>
+            <button id="downloadPngBtn" type="button" class="btn">💾 PNG保存</button>
+            <a id="openDriveBtn" href="#" target="_blank" rel="noopener" class="btn btn-link hidden">📂 Driveフォルダを開く ↗</a>
+          </div>
+          <div id="toast" class="toast"></div>
+        </div>
+
+        <div class="muted">
+          <strong>提出手順（iPad単体）：</strong>
+          ①「📤 Driveへ保存・共有（PNG）」をタップ → ② 共有シートで<strong>「ドライブ」</strong>を選び <code>my-ai-tutor/subjects/math/handwriting</code> へ保存 → ③ チャットで「書いたから見て」と送信
+        </div>
+      </div>
+    </section>
+
+    <!-- Local Session History -->
+    <section id="historyCard" class="card hidden">
+      <div class="problem-head">
+        <strong>このセッションで保存したノート履歴</strong>
+        <span id="historyCount" class="muted"></span>
+      </div>
+      <div id="historyGrid" class="history-grid"></div>
+    </section>
+
+  </div>
+
+  <!-- Edit Problem Modal -->
+  <div id="editModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="problem-head">
+        <strong>問題を編集 / 入力</strong>
+        <button id="closeEditModalBtn" type="button" class="btn btn-sm">✕</button>
+      </div>
+      <input id="editUnitInput" type="text" placeholder="単元ID（例: M1-03）" />
+      <input id="editTitleInput" type="text" placeholder="問題タイトル" />
+      <textarea id="editBodyInput" rows="4" placeholder="問題文（分数は [[分子 / 分母]] と書くと見やすく表示されます）"></textarea>
+      <input id="editHintInput" type="text" placeholder="ヒント（任意）" />
+      <div class="tool-group" style="justify-content:flex-end;">
+        <button id="cancelEditBtn" type="button" class="btn btn-sm">キャンセル</button>
+        <button id="saveEditBtn" type="button" class="btn btn-sm btn-primary">ボードへ反映</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="problem-head">
+        <strong>ボード設定（この端末のみに保存）</strong>
+        <button id="closeSettingsBtn" type="button" class="btn btn-sm">✕</button>
+      </div>
+      <label class="muted">Googleドライブ手書きフォルダURL（任意・端末内のみ保存）</label>
+      <input id="driveUrlInput" type="url" placeholder="https://drive.google.com/drive/folders/..." />
+      <p class="muted" style="margin:0;">
+        ※ 設定や下書きはこの iPad/ブラウザ内の <code>localStorage</code> にのみ保存され、外部サーバーへは送信されません。
+      </p>
+      <div class="tool-group" style="justify-content:flex-end;">
+        <button id="saveSettingsBtn" type="button" class="btn btn-sm btn-primary">保存する</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== STORAGE KEYS ====================
+    const K_PROBLEM = "matb_current_problem_v1";
+    const K_RECENT = "matb_recent_problems_v1";
+    const K_STROKES = "matb_draft_strokes_v1";
+    const K_DRIVE_URL = "matb_drive_url_v1";
+    const K_GOAL = "matb_goal_text_v1";
+    const K_PEN_ONLY = "matb_pen_only_v1";
+    const K_THEME = "matb_theme_v1";
+
+    // ==================== STATE ====================
+    let currentProblem = {
+      u: "NOTE",
+      t: "問題待機中（自由メモモード）",
+      b: "AI先生のチャットから問題リンクをタップすると、ここに問題とヒントが自動で表示されます。このまま自由ノートとしても使えます。",
+      h: ""
+    };
+    let recentProblems = [];
+    let strokes = [];
+    let redoStack = [];
+    let activeStroke = null;
+    let isDrawing = false;
+    let activeTool = "pen"; // "pen" | "marker" | "eraser"
+    let activeColor = "default";
+    let activeWidth = 3.5;
+    let paperMode = "grid";
+    let penOnly = false;
+    let canvasLogicalHeight = 720;
+    let driveFolderUrl = "";
+    let sessionHistory = [];
+
+    const canvas = document.getElementById("drawCanvas");
+    const ctx = canvas.getContext("2d");
+    const emptyHint = document.getElementById("emptyHint");
+    const toastEl = document.getElementById("toast");
+
+    // ==================== UTILITIES ====================
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { toastEl.textContent = ""; }, 5000);
+    }
+
+    function escapeHtml(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatMathHtml(raw) {
+      // Converts [[num / den]] into stacked fraction HTML while escaping everything safely
+      const escaped = escapeHtml(raw);
+      return escaped.replace(/\[\[([^/\]]+?)\s*\/\s*([^\]]+?)\]\]/g, (_, num, den) => {
+        return `<span class="math-inline frac"><span class="frac-num">${num.trim()}</span><span class="frac-den">${den.trim()}</span></span>`;
+      });
+    }
+
+    function plainProblemText(raw) {
+      return String(raw || "").replace(/\[\[([^/\]]+?)\s*\/\s*([^\]]+?)\]\]/g, "($1) / $2");
+    }
+
+    function decodeBase64UrlJson(str) {
+      const b64 = str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4);
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const text = new TextDecoder("utf-8").decode(bytes);
+      return JSON.parse(text);
+    }
+
+    // ==================== THEME ====================
+    function applyTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      try { localStorage.setItem(K_THEME, theme); } catch (_) {}
+      renderCanvas();
+    }
+
+    document.getElementById("themeBtn").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
+
+    function isDark() {
+      return document.documentElement.getAttribute("data-theme") === "dark";
+    }
+
+    // ==================== PROBLEM RENDERING & DEEP LINK ====================
+    function renderProblem() {
+      document.getElementById("unitBadge").textContent = currentProblem.u || "NOTE";
+      document.getElementById("problemTitle").textContent = currentProblem.t || "自由メモ";
+      document.getElementById("problemBody").innerHTML = formatMathHtml(currentProblem.b || "");
+
+      const hintBtn = document.getElementById("hintToggleBtn");
+      const hintBox = document.getElementById("hintBox");
+      const hintText = document.getElementById("hintText");
+      hintBox.classList.add("hidden");
+      hintBtn.textContent = "💡 ヒントを見る";
+      if (currentProblem.h) {
+        hintBtn.classList.remove("hidden");
+        hintText.textContent = currentProblem.h;
+      } else {
+        hintBtn.classList.add("hidden");
+      }
+    }
+
+    function saveProblemToRecent(prob) {
+      if (!prob || !prob.t) return;
+      const key = `${prob.u}|${prob.t}`;
+      recentProblems = [prob, ...recentProblems.filter((p) => `${p.u}|${p.t}` !== key)].slice(0, 12);
+      try {
+        localStorage.setItem(K_PROBLEM, JSON.stringify(prob));
+        localStorage.setItem(K_RECENT, JSON.stringify(recentProblems));
+      } catch (_) {}
+      renderRecentDropdown();
+    }
+
+    function renderRecentDropdown() {
+      const sel = document.getElementById("recentProblemsSelect");
+      sel.innerHTML = '<option value="">最近の問題...</option>' +
+        recentProblems.map((p, i) => `<option value="${i}">[${escapeHtml(p.u)}] ${escapeHtml(p.t)}</option>`).join("");
+    }
+
+    function updateDriveLinkUI() {
+      const link = document.getElementById("openDriveBtn");
+      if (driveFolderUrl && /^https:\/\/drive\.google\.com\//.test(driveFolderUrl)) {
+        link.href = driveFolderUrl;
+        link.classList.remove("hidden");
+      } else {
+        link.classList.add("hidden");
+      }
+    }
+
+    function loadFromHash() {
+      const hash = window.location.hash || "";
+      const m = hash.match(/[#&]p=([A-Za-z0-9\-_]+)/);
+      if (!m) return false;
+      try {
+        const data = decodeBase64UrlJson(m[1]);
+        if (data && (data.t || data.b)) {
+          const prevKey = `${currentProblem.u}|${currentProblem.t}|${currentProblem.b}`;
+          const nextProb = {
+            u: data.u || "MATH",
+            t: data.t || "問題",
+            b: data.b || "",
+            h: data.h || ""
+          };
+          const nextKey = `${nextProb.u}|${nextProb.t}|${nextProb.b}`;
+          currentProblem = nextProb;
+          saveProblemToRecent(nextProb);
+          renderProblem();
+          if (data.d && /^https:\/\/drive\.google\.com\//.test(data.d)) {
+            driveFolderUrl = data.d;
+            try { localStorage.setItem(K_DRIVE_URL, driveFolderUrl); } catch (_) {}
+            updateDriveLinkUI();
+          }
+          if (data.g) {
+            document.getElementById("goalSubText").textContent = data.g;
+            try { localStorage.setItem(K_GOAL, data.g); } catch (_) {}
+          }
+          if (prevKey !== nextKey) {
+            showToast(`新しい問題を読み込みました：[${nextProb.u}] ${nextProb.t}`);
+          }
+          return true;
+        }
+      } catch (err) {
+        console.error("Hash decode failed", err);
+      }
+      return false;
+    }
+
+    window.addEventListener("hashchange", loadFromHash);
+
+    document.getElementById("hintToggleBtn").addEventListener("click", () => {
+      const box = document.getElementById("hintBox");
+      const open = box.classList.toggle("hidden") === false;
+      document.getElementById("hintToggleBtn").textContent = open ? "💡 ヒントを隠す" : "💡 ヒントを見る";
+    });
+
+    document.getElementById("recentProblemsSelect").addEventListener("change", (e) => {
+      const idx = parseInt(e.target.value, 10);
+      if (!Number.isNaN(idx) && recentProblems[idx]) {
+        currentProblem = { ...recentProblems[idx] };
+        try { localStorage.setItem(K_PROBLEM, JSON.stringify(currentProblem)); } catch (_) {}
+        renderProblem();
+        showToast(`問題を切り替えました：[${currentProblem.u}]`);
+      }
+      e.target.value = "";
+    });
+
+    // Focus Mode
+    document.getElementById("focusModeBtn").addEventListener("click", () => {
+      const active = document.body.classList.toggle("focus-mode");
+      const btn = document.getElementById("focusModeBtn");
+      btn.dataset.active = active ? "true" : "false";
+      btn.textContent = active ? "⛶ 通常表示" : "⛶ 集中モード";
+      resizeCanvas();
+    });
+
+    // Edit Problem Modal
+    function openEditModal() {
+      document.getElementById("editUnitInput").value = currentProblem.u || "";
+      document.getElementById("editTitleInput").value = currentProblem.t || "";
+      document.getElementById("editBodyInput").value = currentProblem.b || "";
+      document.getElementById("editHintInput").value = currentProblem.h || "";
+      document.getElementById("editModal").classList.remove("hidden");
+    }
+    function closeEditModal() { document.getElementById("editModal").classList.add("hidden"); }
+    document.getElementById("editProblemBtn").addEventListener("click", openEditModal);
+    document.getElementById("closeEditModalBtn").addEventListener("click", closeEditModal);
+    document.getElementById("cancelEditBtn").addEventListener("click", closeEditModal);
+    document.getElementById("saveEditBtn").addEventListener("click", () => {
+      currentProblem = {
+        u: document.getElementById("editUnitInput").value.trim() || "NOTE",
+        t: document.getElementById("editTitleInput").value.trim() || "自由ノート",
+        b: document.getElementById("editBodyInput").value.trim(),
+        h: document.getElementById("editHintInput").value.trim()
+      };
+      saveProblemToRecent(currentProblem);
+      renderProblem();
+      closeEditModal();
+    });
+
+    // Settings Modal
+    document.getElementById("settingsBtn").addEventListener("click", () => {
+      document.getElementById("driveUrlInput").value = driveFolderUrl;
+      document.getElementById("settingsModal").classList.remove("hidden");
+    });
+    document.getElementById("closeSettingsBtn").addEventListener("click", () => {
+      document.getElementById("settingsModal").classList.add("hidden");
+    });
+    document.getElementById("saveSettingsBtn").addEventListener("click", () => {
+      driveFolderUrl = document.getElementById("driveUrlInput").value.trim();
+      try { localStorage.setItem(K_DRIVE_URL, driveFolderUrl); } catch (_) {}
+      updateDriveLinkUI();
+      document.getElementById("settingsModal").classList.add("hidden");
+      showToast("設定をこの端末に保存しました");
+    });
+
+    // ==================== CANVAS ENGINE ====================
+    function strokeColorHex(colorKey, forExport) {
+      if (forExport) {
+        return { default: "#0f172a", blue: "#1d4ed8", red: "#dc2626", green: "#15803d" }[colorKey] || "#0f172a";
+      }
+      if (isDark()) {
+        return { default: "#f8fafc", blue: "#60a5fa", red: "#f87171", green: "#4ade80" }[colorKey] || "#f8fafc";
+      }
+      return { default: "#0f172a", blue: "#1d4ed8", red: "#dc2626", green: "#15803d" }[colorKey] || "#0f172a";
+    }
+
+    function resizeCanvas() {
+      const wrap = canvas.parentElement;
+      const cssW = Math.max(280, Math.floor(wrap.clientWidth));
+      const cssH = canvasLogicalHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.style.height = cssH + "px";
+      canvas.width = Math.floor(cssW * dpr);
+      canvas.height = Math.floor(cssH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderCanvas();
+    }
+
+    function drawPaper(targetCtx, w, h, mode, forExport) {
+      targetCtx.fillStyle = forExport ? "#ffffff" : (isDark() ? "#0b1220" : "#ffffff");
+      targetCtx.fillRect(0, 0, w, h);
+      if (mode === "plain") return;
+
+      targetCtx.save();
+      targetCtx.strokeStyle = forExport
+        ? "rgba(100, 116, 139, 0.16)"
+        : (isDark() ? "rgba(148, 163, 184, 0.16)" : "rgba(100, 116, 139, 0.15)");
+      targetCtx.lineWidth = 1;
+      targetCtx.beginPath();
+      if (mode === "grid") {
+        const step = 28;
+        for (let x = step; x < w; x += step) { targetCtx.moveTo(x + 0.5, 0); targetCtx.lineTo(x + 0.5, h); }
+        for (let y = step; y < h; y += step) { targetCtx.moveTo(0, y + 0.5); targetCtx.lineTo(w, y + 0.5); }
+      } else if (mode === "ruled") {
+        const step = 38;
+        for (let y = step; y < h; y += step) { targetCtx.moveTo(0, y + 0.5); targetCtx.lineTo(w, y + 0.5); }
+      }
+      targetCtx.stroke();
+      targetCtx.restore();
+    }
+
+    function drawStrokes(targetCtx, list, w, h, forExport) {
+      const layer = document.createElement("canvas");
+      const scale = forExport ? 2 : Math.min(window.devicePixelRatio || 1, 2);
+      layer.width = Math.floor(w * scale);
+      layer.height = Math.floor(h * scale);
+      const lctx = layer.getContext("2d");
+      lctx.setTransform(scale, 0, 0, scale, 0, 0);
+      lctx.lineCap = "round";
+      lctx.lineJoin = "round";
+
+      for (const st of list) {
+        if (!st.points || st.points.length === 0) continue;
+        lctx.save();
+        if (st.tool === "eraser") {
+          lctx.globalCompositeOperation = "destination-out";
+          lctx.strokeStyle = "rgba(0,0,0,1)";
+          lctx.lineWidth = st.width;
+        } else if (st.tool === "marker") {
+          lctx.globalCompositeOperation = "source-over";
+          lctx.globalAlpha = 0.28;
+          lctx.strokeStyle = strokeColorHex(st.color === "default" ? "blue" : st.color, forExport);
+          lctx.lineWidth = Math.max(16, st.width * 4);
+        } else {
+          lctx.globalCompositeOperation = "source-over";
+          lctx.strokeStyle = strokeColorHex(st.color, forExport);
+          lctx.lineWidth = st.width;
+        }
+
+        const pts = st.points;
+        lctx.beginPath();
+        if (pts.length === 1) {
+          lctx.arc(pts[0].x * w, pts[0].y * h, lctx.lineWidth / 2, 0, Math.PI * 2);
+          lctx.fillStyle = lctx.strokeStyle;
+          lctx.fill();
+        } else {
+          lctx.moveTo(pts[0].x * w, pts[0].y * h);
+          for (let i = 1; i < pts.length - 1; i++) {
+            const mx = ((pts[i].x + pts[i + 1].x) / 2) * w;
+            const my = ((pts[i].y + pts[i + 1].y) / 2) * h;
+            lctx.quadraticCurveTo(pts[i].x * w, pts[i].y * h, mx, my);
+          }
+          const last = pts[pts.length - 1];
+          lctx.lineTo(last.x * w, last.y * h);
+          lctx.stroke();
+        }
+        lctx.restore();
+      }
+      targetCtx.drawImage(layer, 0, 0, w, h);
+    }
+
+    function renderCanvas() {
+      const cssW = canvas.clientWidth || 640;
+      const cssH = canvasLogicalHeight;
+      drawPaper(ctx, cssW, cssH, paperMode, false);
+      const list = activeStroke ? [...strokes, activeStroke] : strokes;
+      drawStrokes(ctx, list, cssW, cssH, false);
+      emptyHint.classList.toggle("hidden", list.length > 0);
+      document.getElementById("undoBtn").disabled = strokes.length === 0;
+      document.getElementById("redoBtn").disabled = redoStack.length === 0;
+    }
+
+    function getPt(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+        y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
+      };
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (penOnly && e.pointerType === "touch") return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      isDrawing = true;
+      redoStack = [];
+      activeStroke = {
+        tool: activeTool,
+        color: activeColor,
+        width: activeTool === "eraser" ? Math.max(18, activeWidth * 4.5) : activeWidth,
+        points: [getPt(e)]
+      };
+      renderCanvas();
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!isDrawing || !activeStroke) return;
+      if (penOnly && e.pointerType === "touch") return;
+      e.preventDefault();
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      for (const ce of evs) {
+        const pt = getPt(ce);
+        const prev = activeStroke.points[activeStroke.points.length - 1];
+        if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.001) {
+          activeStroke.points.push(pt);
+        }
+      }
+      renderCanvas();
+    });
+
+    function endStroke() {
+      if (!isDrawing || !activeStroke) return;
+      isDrawing = false;
+      strokes.push(activeStroke);
+      activeStroke = null;
+      try { localStorage.setItem(K_STROKES, JSON.stringify(strokes)); } catch (_) {}
+      renderCanvas();
+    }
+    canvas.addEventListener("pointerup", endStroke);
+    canvas.addEventListener("pointercancel", endStroke);
+
+    // ==================== TOOLBAR ACTIONS ====================
+    function setTool(tool) {
+      activeTool = tool;
+      document.getElementById("toolPenBtn").dataset.active = tool === "pen" ? "true" : "false";
+      document.getElementById("toolMarkerBtn").dataset.active = tool === "marker" ? "true" : "false";
+      document.getElementById("toolEraserBtn").dataset.active = tool === "eraser" ? "true" : "false";
+    }
+    document.getElementById("toolPenBtn").addEventListener("click", () => setTool("pen"));
+    document.getElementById("toolMarkerBtn").addEventListener("click", () => setTool("marker"));
+    document.getElementById("toolEraserBtn").addEventListener("click", () => setTool("eraser"));
+
+    function updatePenOnlyUI() {
+      const btn = document.getElementById("penOnlyBtn");
+      btn.dataset.active = penOnly ? "true" : "false";
+      btn.textContent = penOnly ? "✋ ペン専用 ON" : "✋ ペン専用 OFF";
+      canvas.classList.toggle("pen-only", penOnly);
+    }
+    document.getElementById("penOnlyBtn").addEventListener("click", () => {
+      penOnly = !penOnly;
+      try { localStorage.setItem(K_PEN_ONLY, penOnly ? "1" : "0"); } catch (_) {}
+      updatePenOnlyUI();
+      showToast(penOnly ? "ペン専用 ON（指タッチでの誤描画を防止します）" : "ペン専用 OFF（指・ペン・マウスすべて描画可）");
+    });
+
+    document.querySelectorAll(".color-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeColor = btn.dataset.color;
+        if (activeTool === "eraser") setTool("pen");
+        document.querySelectorAll(".color-btn").forEach((b) => {
+          b.dataset.active = b === btn ? "true" : "false";
+        });
+      });
+    });
+
+    document.getElementById("strokeWidthSelect").addEventListener("change", (e) => {
+      activeWidth = parseFloat(e.target.value) || 3.5;
+    });
+    document.getElementById("paperModeSelect").addEventListener("change", (e) => {
+      paperMode = e.target.value;
+      renderCanvas();
+    });
+    document.getElementById("canvasHeightSelect").addEventListener("change", (e) => {
+      canvasLogicalHeight = parseInt(e.target.value, 10) || 720;
+      resizeCanvas();
+    });
+
+    document.getElementById("undoBtn").addEventListener("click", () => {
+      if (!strokes.length) return;
+      redoStack.push(strokes.pop());
+      try { localStorage.setItem(K_STROKES, JSON.stringify(strokes)); } catch (_) {}
+      renderCanvas();
+    });
+    document.getElementById("redoBtn").addEventListener("click", () => {
+      if (!redoStack.length) return;
+      strokes.push(redoStack.pop());
+      try { localStorage.setItem(K_STROKES, JSON.stringify(strokes)); } catch (_) {}
+      renderCanvas();
+    });
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      if (!strokes.length) return;
+      if (!confirm("手書き内容をすべて消去しますか？")) return;
+      strokes = [];
+      redoStack = [];
+      try { localStorage.setItem(K_STROKES, "[]"); } catch (_) {}
+      renderCanvas();
+      showToast("ボードを消去しました");
+    });
+
+    // ==================== PNG EXPORT & iPAD SHARE SHEET ====================
+    function makeTimestamp() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      return {
+        file: `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`,
+        label: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+      };
+    }
+
+    function wrapLines(targetCtx, text, maxWidth) {
+      const lines = [];
+      for (const para of String(text || "").split("\n")) {
+        let line = "";
+        for (const ch of para) {
+          if (targetCtx.measureText(line + ch).width > maxWidth && line) {
+            lines.push(line);
+            line = ch;
+          } else {
+            line += ch;
+          }
+        }
+        lines.push(line);
+      }
+      return lines.slice(0, 4);
+    }
+
+    function buildExport() {
+      const includeHeader = document.getElementById("includeProblemCheck").checked;
+      const memo = document.getElementById("memoInput").value.trim();
+      const ts = makeTimestamp();
+
+      const drawW = Math.max(1000, Math.round(canvas.clientWidth || 1000));
+      const drawH = Math.round(drawW * (canvasLogicalHeight / Math.max(320, canvas.clientWidth || 1000)));
+
+      // Measure header lines
+      const measureCanvas = document.createElement("canvas");
+      const mctx = measureCanvas.getContext("2d");
+      mctx.font = "bold 22px Georgia, serif";
+      const probLines = includeHeader ? wrapLines(mctx, plainProblemText(currentProblem.b), drawW - 48) : [];
+      const headerH = includeHeader ? (76 + Math.max(1, probLines.length) * 30 + 18) : 0;
+      const footerH = memo ? 54 : 0;
+
+      const out = document.createElement("canvas");
+      const scale = 2;
+      out.width = drawW * scale;
+      out.height = (headerH + drawH + footerH) * scale;
+      const octx = out.getContext("2d");
+      octx.setTransform(scale, 0, 0, scale, 0, 0);
+
+      octx.fillStyle = "#ffffff";
+      octx.fillRect(0, 0, drawW, headerH + drawH + footerH);
+
+      if (includeHeader) {
+        octx.fillStyle = "#f8fafc";
+        octx.fillRect(0, 0, drawW, headerH);
+        octx.strokeStyle = "#cbd5e1";
+        octx.lineWidth = 1.5;
+        octx.beginPath();
+        octx.moveTo(0, headerH - 0.5);
+        octx.lineTo(drawW, headerH - 0.5);
+        octx.stroke();
+
+        octx.fillStyle = "#1d4ed8";
+        octx.font = "bold 17px -apple-system, sans-serif";
+        octx.fillText(`[${currentProblem.u || "MATH"}] ${currentProblem.t || ""}`, 24, 34);
+
+        octx.fillStyle = "#64748b";
+        octx.font = "13px -apple-system, sans-serif";
+        octx.fillText(`My AI Tutor  |  ${ts.label}`, 24, 58);
+
+        octx.fillStyle = "#0f172a";
+        octx.font = "bold 22px Georgia, serif";
+        probLines.forEach((ln, idx) => {
+          octx.fillText(ln, 24, 92 + idx * 30);
+        });
+      }
+
+      octx.save();
+      octx.translate(0, headerH);
+      drawPaper(octx, drawW, drawH, paperMode, true);
+      drawStrokes(octx, strokes, drawW, drawH, true);
+      octx.restore();
+
+      if (memo) {
+        const y0 = headerH + drawH;
+        octx.fillStyle = "#f8fafc";
+        octx.fillRect(0, y0, drawW, footerH);
+        octx.strokeStyle = "#cbd5e1";
+        octx.beginPath();
+        octx.moveTo(0, y0 + 0.5);
+        octx.lineTo(drawW, y0 + 0.5);
+        octx.stroke();
+        octx.fillStyle = "#334155";
+        octx.font = "15px -apple-system, sans-serif";
+        octx.fillText(`メモ: ${memo}`, 24, y0 + 33);
+      }
+
+      const unitSafe = (currentProblem.u || "math").replace(/[^A-Za-z0-9_-]/g, "");
+      const filename = `${ts.file}_${unitSafe}.png`;
+      return { canvas: out, filename, memo, label: ts.label };
+    }
+
+    function addHistoryEntry(dataUrl, blob, filename, memo) {
+      sessionHistory.unshift({ dataUrl, blob, filename, memo });
+      const card = document.getElementById("historyCard");
+      const grid = document.getElementById("historyGrid");
+      const count = document.getElementById("historyCount");
+      card.classList.remove("hidden");
+      count.textContent = `${sessionHistory.length} 件`;
+
+      grid.innerHTML = sessionHistory.map((item, idx) => `
+        <div class="history-item">
+          <img src="${item.dataUrl}" alt="${escapeHtml(item.filename)}" />
+          <div style="font-family:monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.filename)}</div>
+          ${item.memo ? `<div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">メモ: ${escapeHtml(item.memo)}</div>` : ""}
+          <div class="tool-group">
+            <button type="button" class="btn btn-sm reshare-btn" data-idx="${idx}">📤 共有</button>
+            <a href="${item.dataUrl}" download="${escapeHtml(item.filename)}" class="btn btn-sm">💾 保存</a>
+          </div>
+        </div>
+      `).join("");
+
+      grid.querySelectorAll(".reshare-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const item = sessionHistory[parseInt(btn.dataset.idx, 10)];
+          if (!item) return;
+          await triggerShareOrDownload(item.blob, item.dataUrl, item.filename);
+        });
+      });
+    }
+
+    async function triggerShareOrDownload(blob, dataUrl, filename) {
+      const file = new File([blob], filename, { type: "image/png" });
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: filename });
+          showToast(`共有シートを開きました（${filename}）→ Drive保存後にチャットで「書いたから見て」と送信してください`);
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            showToast("共有をキャンセルしました");
+            return;
+          }
+        }
+      }
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast(`PNGを保存しました（${filename}）→ Driveフォルダへアップロードしてください`);
+    }
+
+    document.getElementById("sharePngBtn").addEventListener("click", async () => {
+      if (!strokes.length) {
+        showToast("まだ手書きがありません。途中式を書いてから押してください。");
+        return;
+      }
+      const { canvas: out, filename, memo } = buildExport();
+      const dataUrl = out.toDataURL("image/png");
+      const blob = await new Promise((res) => out.toBlob(res, "image/png"));
+      addHistoryEntry(dataUrl, blob, filename, memo);
+      await triggerShareOrDownload(blob, dataUrl, filename);
+    });
+
+    document.getElementById("downloadPngBtn").addEventListener("click", async () => {
+      if (!strokes.length) {
+        showToast("まだ手書きがありません。途中式を書いてから押してください。");
+        return;
+      }
+      const { canvas: out, filename, memo } = buildExport();
+      const dataUrl = out.toDataURL("image/png");
+      const blob = await new Promise((res) => out.toBlob(res, "image/png"));
+      addHistoryEntry(dataUrl, blob, filename, memo);
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast(`PNGを保存しました（${filename}）`);
+    });
+
+    // ==================== BOOTSTRAP ====================
+    function init() {
+      try {
+        const savedTheme = localStorage.getItem(K_THEME);
+        if (savedTheme === "dark" || savedTheme === "light") {
+          document.documentElement.setAttribute("data-theme", savedTheme);
+        }
+        if (localStorage.getItem(K_PEN_ONLY) === "1") {
+          penOnly = true;
+          updatePenOnlyUI();
+        }
+        const savedDrive = localStorage.getItem(K_DRIVE_URL);
+        if (savedDrive) driveFolderUrl = savedDrive;
+        const savedGoal = localStorage.getItem(K_GOAL);
+        if (savedGoal) document.getElementById("goalSubText").textContent = savedGoal;
+        const savedRecent = JSON.parse(localStorage.getItem(K_RECENT) || "[]");
+        if (Array.isArray(savedRecent)) recentProblems = savedRecent;
+        const savedProb = JSON.parse(localStorage.getItem(K_PROBLEM) || "null");
+        if (savedProb && (savedProb.t || savedProb.b)) currentProblem = savedProb;
+        const savedStrokes = JSON.parse(localStorage.getItem(K_STROKES) || "[]");
+        if (Array.isArray(savedStrokes)) strokes = savedStrokes;
+      } catch (_) {}
+
+      renderRecentDropdown();
+      renderProblem();
+      updateDriveLinkUI();
+      loadFromHash();
+      resizeCanvas();
+
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      }
+    }
+
+    window.addEventListener("resize", resizeCanvas);
+    init();
+  </script>
+</body>
+</html>
