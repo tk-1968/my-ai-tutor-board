@@ -1673,6 +1673,14 @@
 
     // ==================== BOOTSTRAP ====================
     function init() {
+      const initParams = new URLSearchParams(window.location.search);
+      if (initParams.get("open") === "gas") {
+        const dest = (isIOSDevice() && !isChromeIOS())
+          ? "googlechromes://script.google.com/"
+          : "https://script.google.com/";
+        window.location.href = dest;
+        return;
+      }
       try {
         const savedTheme = localStorage.getItem(K_THEME);
         if (savedTheme === "dark" || savedTheme === "light") {
