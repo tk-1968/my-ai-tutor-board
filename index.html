@@ -817,7 +817,9 @@
         `    if (!SECRET_TOKEN || data.token !== SECRET_TOKEN) {`,
         `      return jsonResponse({ ok: false, error: "トークンが一致しません" });`,
         `    }`,
-        `    const folder = DriveApp.getFolderById(FOLDER_ID);`,
+        `    const reqFolderId = data.folderId ? String(data.folderId).trim() : "";`,
+        `    const targetFolderId = /^[A-Za-z0-9_-]{10,}$/.test(reqFolderId) ? reqFolderId : FOLDER_ID;`,
+        `    const folder = DriveApp.getFolderById(targetFolderId);`,
         `    if (data.action === "ping") {`,
         `      return jsonResponse({ ok: true, folderName: folder.getName() });`,
         `    }`,
@@ -1116,12 +1118,13 @@
       }
       statusEl.textContent = "⏳ 接続テスト中...";
       try {
+        const folderId = extractDriveFolderId(document.getElementById("driveUrlInput").value.trim() || driveFolderUrl);
         const res = await fetch(urlVal, {
           method: "POST",
           mode: "cors",
           redirect: "follow",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ action: "ping", token: tokVal })
+          body: JSON.stringify({ action: "ping", token: tokVal, folderId: folderId || undefined })
         });
         const data = await res.json();
         if (data && data.ok) {
@@ -1519,6 +1522,7 @@
 
     async function uploadPngToDrive(dataUrl, filename, memo) {
       const imageBase64 = dataUrl.replace(/^data:image\/png;base64,/, "");
+      const folderId = extractDriveFolderId(driveFolderUrl);
       const res = await fetch(gasWebhookUrl, {
         method: "POST",
         mode: "cors",
@@ -1527,6 +1531,7 @@
         body: JSON.stringify({
           action: "upload",
           token: gasSecretToken,
+          folderId: folderId || undefined,
           filename,
           imageBase64,
           unit: currentProblem.u || "math",
