@@ -355,6 +355,7 @@
       color: var(--success);
       min-height: 18px;
     }
+    .toast.error { color: var(--danger); }
 
     /* History Grid */
     .history-grid {
@@ -394,7 +395,9 @@
     }
     .modal {
       width: 100%;
-      max-width: 520px;
+      max-width: 560px;
+      max-height: 90vh;
+      overflow-y: auto;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 14px;
@@ -402,6 +405,51 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+    }
+    .settings-box {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+    }
+    .status-pill.ok {
+      border-color: var(--success);
+      color: var(--success);
+    }
+    .input-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .input-row input { flex: 1 1 auto; min-width: 0; }
+    .code-preview {
+      margin: 6px 0 0;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.45;
+      white-space: pre;
+      overflow-x: auto;
+      max-height: 200px;
     }
     .hidden { display: none !important; }
     .muted { color: var(--muted); font-size: 12px; }
@@ -526,16 +574,17 @@
 
         <div class="action-row">
           <div class="tool-group">
-            <button id="sharePngBtn" type="button" class="btn btn-primary">📤 Driveへ保存・共有（PNG）</button>
+            <button id="directUploadBtn" type="button" class="btn btn-primary">☁️ Driveへ一発保存</button>
+            <button id="sharePngBtn" type="button" class="btn">📤 共有</button>
             <button id="downloadPngBtn" type="button" class="btn">💾 PNG保存</button>
-            <a id="openDriveBtn" href="#" target="_blank" rel="noopener" class="btn btn-link hidden">📂 Driveフォルダを開く ↗</a>
+            <a id="openDriveBtn" href="#" target="_blank" rel="noopener" class="btn btn-link hidden">📂 Driveフォルダ ↗</a>
           </div>
           <div id="toast" class="toast"></div>
         </div>
 
-        <div class="muted">
-          <strong>提出手順（iPad単体）：</strong>
-          ①「📤 Driveへ保存・共有（PNG）」をタップ → ② 共有シートで<strong>「ドライブ」</strong>を選び <code>my-ai-tutor/subjects/math/handwriting</code> へ保存 → ③ チャットで「書いたから見て」と送信
+        <div id="submitGuideText" class="muted">
+          <strong>提出手順：</strong>
+          「☁️ Driveへ一発保存」を押すだけで Googleドライブへ直接保存されます → チャットで「書いたから見て」と送信
         </div>
       </div>
     </section>
@@ -576,10 +625,46 @@
         <strong>ボード設定（この端末のみに保存）</strong>
         <button id="closeSettingsBtn" type="button" class="btn btn-sm">✕</button>
       </div>
-      <label class="muted">Googleドライブ手書きフォルダURL（任意・端末内のみ保存）</label>
+
+      <div class="settings-box">
+        <div class="problem-head">
+          <strong>☁️ Googleドライブ 一発保存（GAS連携・初回のみ）</strong>
+          <span id="gasStatusBadge" class="status-pill">未設定</span>
+        </div>
+
+        <label class="muted" for="gasUrlInput">GAS WebアプリURL（デプロイ後に発行される <code>/exec</code> URL）</label>
+        <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+
+        <label class="muted" for="gasTokenInput">合言葉トークン（第三者からの不正保存を防止・自動生成）</label>
+        <div class="input-row">
+          <input id="gasTokenInput" type="text" placeholder="自動生成されたトークン" />
+          <button id="genTokenBtn" type="button" class="btn btn-sm">🎲 再生成</button>
+        </div>
+
+        <div class="tool-group">
+          <button id="copyGasCodeBtn" type="button" class="btn btn-sm">📋 GASコードをコピー</button>
+          <button id="testGasBtn" type="button" class="btn btn-sm">🔌 接続テスト</button>
+          <button id="copySetupLinkBtn" type="button" class="btn btn-sm">🔗 別端末へ設定リンク</button>
+        </div>
+        <div id="gasTestStatus" class="muted"></div>
+
+        <details id="gasHelpDetails">
+          <summary class="muted" style="cursor:pointer;font-weight:600;">初回セットアップ手順（約1分）とコピペ用コードを表示</summary>
+          <ol class="muted" style="margin:6px 0;padding-left:18px;line-height:1.6;">
+            <li><a href="https://script.new" target="_blank" rel="noopener" style="color:var(--link);">script.new</a> を開き、中身を消して下のコードを貼り付け・保存</li>
+            <li>右上の「<strong>デプロイ</strong>」→「<strong>新しいデプロイ</strong>」→ 種類を「<strong>ウェブアプリ</strong>」</li>
+            <li>次のユーザーとして実行：<strong>自分</strong> ／ アクセスできるユーザー：<strong>全員</strong> →「デプロイ」</li>
+            <li>発行された <code>https://script.google.com/macros/s/.../exec</code> を上の欄に貼り付けて「保存する」</li>
+          </ol>
+          <pre id="gasCodePreview" class="code-preview"></pre>
+        </details>
+      </div>
+
+      <label class="muted" for="driveUrlInput">Googleドライブ手書きフォルダURL（任意・端末内のみ保存）</label>
       <input id="driveUrlInput" type="url" placeholder="https://drive.google.com/drive/folders/..." />
+
       <p class="muted" style="margin:0;">
-        ※ 設定や下書きはこの iPad/ブラウザ内の <code>localStorage</code> にのみ保存され、外部サーバーへは送信されません。
+        ※ URL・トークン・下書きはこの端末の <code>localStorage</code> にのみ保存され、GitHub等の外部サーバーへは保存されません。
       </p>
       <div class="tool-group" style="justify-content:flex-end;">
         <button id="saveSettingsBtn" type="button" class="btn btn-sm btn-primary">保存する</button>
@@ -593,6 +678,8 @@
     const K_RECENT = "matb_recent_problems_v1";
     const K_STROKES = "matb_draft_strokes_v1";
     const K_DRIVE_URL = "matb_drive_url_v1";
+    const K_GAS_URL = "matb_gas_url_v1";
+    const K_GAS_TOKEN = "matb_gas_token_v1";
     const K_GOAL = "matb_goal_text_v1";
     const K_PEN_ONLY = "matb_pen_only_v1";
     const K_THEME = "matb_theme_v1";
@@ -616,6 +703,9 @@
     let penOnly = false;
     let canvasLogicalHeight = 720;
     let driveFolderUrl = "";
+    let gasWebhookUrl = "";
+    let gasSecretToken = "";
+    let isUploading = false;
     let sessionHistory = [];
 
     const canvas = document.getElementById("drawCanvas");
@@ -624,10 +714,14 @@
     const toastEl = document.getElementById("toast");
 
     // ==================== UTILITIES ====================
-    function showToast(msg) {
+    function showToast(msg, isError = false) {
       toastEl.textContent = msg;
+      toastEl.classList.toggle("error", Boolean(isError));
       clearTimeout(showToast._t);
-      showToast._t = setTimeout(() => { toastEl.textContent = ""; }, 5000);
+      showToast._t = setTimeout(() => {
+        toastEl.textContent = "";
+        toastEl.classList.remove("error");
+      }, isError ? 8000 : 5500);
     }
 
     function escapeHtml(s) {
@@ -657,6 +751,92 @@
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const text = new TextDecoder("utf-8").decode(bytes);
       return JSON.parse(text);
+    }
+
+    function encodeBase64UrlJson(obj) {
+      const bytes = new TextEncoder().encode(JSON.stringify(obj));
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+
+    function generateRandomToken() {
+      const bytes = new Uint8Array(18);
+      if (window.crypto && crypto.getRandomValues) {
+        crypto.getRandomValues(bytes);
+      } else {
+        for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+
+    function extractDriveFolderId(url) {
+      const m = String(url || "").match(/\/folders\/([A-Za-z0-9_-]+)/);
+      return m ? m[1] : "";
+    }
+
+    function isValidGasUrl(url) {
+      return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(\?.*)?$/.test(String(url || "").trim());
+    }
+
+    async function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (_) {}
+      }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function buildGasScriptCode(folderId, token) {
+      const fid = folderId || "ここにGoogleドライブのhandwritingフォルダIDを入力";
+      const tok = token || "ここに合言葉トークンを入力";
+      return [
+        `const SECRET_TOKEN = ${JSON.stringify(tok)};`,
+        `const FOLDER_ID = ${JSON.stringify(fid)};`,
+        ``,
+        `function doPost(e) {`,
+        `  try {`,
+        `    const data = JSON.parse((e && e.postData && e.postData.contents) || "{}");`,
+        `    if (!SECRET_TOKEN || data.token !== SECRET_TOKEN) {`,
+        `      return jsonResponse({ ok: false, error: "トークンが一致しません" });`,
+        `    }`,
+        `    const folder = DriveApp.getFolderById(FOLDER_ID);`,
+        `    if (data.action === "ping") {`,
+        `      return jsonResponse({ ok: true, folderName: folder.getName() });`,
+        `    }`,
+        `    const rawName = String(data.filename || "handwriting.png").replace(/[^A-Za-z0-9._-]/g, "_");`,
+        `    const filename = rawName.endsWith(".png") ? rawName : rawName + ".png";`,
+        `    const bytes = Utilities.base64Decode(data.imageBase64 || "");`,
+        `    const blob = Utilities.newBlob(bytes, "image/png", filename);`,
+        `    const file = folder.createFile(blob);`,
+        `    return jsonResponse({ ok: true, id: file.getId(), name: file.getName(), url: file.getUrl() });`,
+        `  } catch (err) {`,
+        `    return jsonResponse({ ok: false, error: String(err) });`,
+        `  }`,
+        `}`,
+        ``,
+        `function jsonResponse(obj) {`,
+        `  return ContentService`,
+        `    .createTextOutput(JSON.stringify(obj))`,
+        `    .setMimeType(ContentService.MimeType.JSON);`,
+        `}`
+      ].join("\n");
     }
 
     // ==================== THEME ====================
@@ -719,12 +899,60 @@
       } else {
         link.classList.add("hidden");
       }
+
+      const ready = isValidGasUrl(gasWebhookUrl) && Boolean(gasSecretToken);
+      const uploadBtn = document.getElementById("directUploadBtn");
+      const guideEl = document.getElementById("submitGuideText");
+      const badgeEl = document.getElementById("gasStatusBadge");
+
+      if (!isUploading) {
+        uploadBtn.textContent = ready ? "☁️ Driveへ一発保存" : "☁️ Drive一発保存を設定";
+      }
+      if (badgeEl) {
+        badgeEl.textContent = ready ? "✅ 連携設定済み" : "未設定";
+        badgeEl.classList.toggle("ok", ready);
+      }
+      if (guideEl) {
+        guideEl.innerHTML = ready
+          ? '<strong>提出手順：</strong>「☁️ Driveへ一発保存」を押すだけで Googleドライブへ直接保存されます → チャットで「書いたから見て」と送信'
+          : '<strong>一発保存の設定：</strong>初回だけ「☁️ Drive一発保存を設定」（⚙️ 設定）で Google Apps Script を連携すると、共有シートなしで1タップ保存できます（未設定の間は「📤 共有」からも保存可）';
+      }
     }
 
     function loadFromHash() {
       const hash = window.location.hash || "";
+      let handled = false;
+
+      // Import GAS config from #cfg=... (client-side only; stripped from URL immediately)
+      const cfgMatch = hash.match(/[#&]cfg=([A-Za-z0-9\-_]+)/);
+      if (cfgMatch) {
+        try {
+          const cfg = decodeBase64UrlJson(cfgMatch[1]);
+          if (cfg && isValidGasUrl(cfg.gasUrl) && cfg.gasToken) {
+            gasWebhookUrl = String(cfg.gasUrl).trim();
+            gasSecretToken = String(cfg.gasToken).trim();
+            try {
+              localStorage.setItem(K_GAS_URL, gasWebhookUrl);
+              localStorage.setItem(K_GAS_TOKEN, gasSecretToken);
+            } catch (_) {}
+            if (cfg.driveUrl && /^https:\/\/drive\.google\.com\//.test(cfg.driveUrl)) {
+              driveFolderUrl = String(cfg.driveUrl).trim();
+              try { localStorage.setItem(K_DRIVE_URL, driveFolderUrl); } catch (_) {}
+            }
+            updateDriveLinkUI();
+            showToast("✅ Drive一発保存の設定をこの端末に取り込みました！");
+            handled = true;
+          }
+        } catch (err) {
+          console.error("Config hash decode failed", err);
+        }
+        try {
+          history.replaceState(null, "", window.location.pathname + window.location.search);
+        } catch (_) {}
+      }
+
       const m = hash.match(/[#&]p=([A-Za-z0-9\-_]+)/);
-      if (!m) return false;
+      if (!m) return handled;
       try {
         const data = decodeBase64UrlJson(m[1]);
         if (data && (data.t || data.b)) {
@@ -756,7 +984,7 @@
       } catch (err) {
         console.error("Hash decode failed", err);
       }
-      return false;
+      return handled;
     }
 
     window.addEventListener("hashchange", loadFromHash);
@@ -812,19 +1040,119 @@
     });
 
     // Settings Modal
-    document.getElementById("settingsBtn").addEventListener("click", () => {
+    function refreshGasCodePreview() {
+      const tokenVal = document.getElementById("gasTokenInput").value.trim();
+      const folderId = extractDriveFolderId(document.getElementById("driveUrlInput").value.trim() || driveFolderUrl);
+      document.getElementById("gasCodePreview").textContent = buildGasScriptCode(folderId, tokenVal);
+    }
+
+    function openSettingsModal(expandHelp = false) {
+      if (!gasSecretToken) {
+        gasSecretToken = generateRandomToken();
+        try { localStorage.setItem(K_GAS_TOKEN, gasSecretToken); } catch (_) {}
+      }
+      document.getElementById("gasUrlInput").value = gasWebhookUrl;
+      document.getElementById("gasTokenInput").value = gasSecretToken;
       document.getElementById("driveUrlInput").value = driveFolderUrl;
+      document.getElementById("gasTestStatus").textContent = "";
+      document.getElementById("gasHelpDetails").open = Boolean(expandHelp || !isValidGasUrl(gasWebhookUrl));
+      refreshGasCodePreview();
+      updateDriveLinkUI();
       document.getElementById("settingsModal").classList.remove("hidden");
-    });
+    }
+
+    document.getElementById("settingsBtn").addEventListener("click", () => openSettingsModal(false));
     document.getElementById("closeSettingsBtn").addEventListener("click", () => {
       document.getElementById("settingsModal").classList.add("hidden");
     });
+    document.getElementById("gasTokenInput").addEventListener("input", refreshGasCodePreview);
+    document.getElementById("driveUrlInput").addEventListener("input", refreshGasCodePreview);
+
+    document.getElementById("genTokenBtn").addEventListener("click", () => {
+      document.getElementById("gasTokenInput").value = generateRandomToken();
+      refreshGasCodePreview();
+      document.getElementById("gasTestStatus").textContent = "新しいトークンを生成しました（GASコード側も同じトークンに更新してください）";
+    });
+
+    document.getElementById("copyGasCodeBtn").addEventListener("click", async () => {
+      refreshGasCodePreview();
+      const code = document.getElementById("gasCodePreview").textContent;
+      const ok = await copyText(code);
+      document.getElementById("gasTestStatus").textContent = ok
+        ? "✅ GASコードをコピーしました！script.new に貼り付けてデプロイしてください"
+        : "下のコード欄を選択してコピーしてください";
+      document.getElementById("gasHelpDetails").open = true;
+    });
+
+    document.getElementById("copySetupLinkBtn").addEventListener("click", async () => {
+      const urlVal = document.getElementById("gasUrlInput").value.trim();
+      const tokVal = document.getElementById("gasTokenInput").value.trim();
+      const drvVal = document.getElementById("driveUrlInput").value.trim();
+      if (!isValidGasUrl(urlVal) || !tokVal) {
+        document.getElementById("gasTestStatus").textContent = "⚠️ 先に GAS WebアプリURL とトークンを入力してください";
+        return;
+      }
+      const cfgHash = encodeBase64UrlJson({ gasUrl: urlVal, gasToken: tokVal, driveUrl: drvVal });
+      const base = window.location.origin + window.location.pathname;
+      const link = `${base}#cfg=${cfgHash}`;
+      const ok = await copyText(link);
+      document.getElementById("gasTestStatus").textContent = ok
+        ? "✅ 別端末用の設定リンクをコピーしました（iPadで開くだけで自動設定されます）"
+        : "リンクのコピーに失敗しました";
+    });
+
+    document.getElementById("testGasBtn").addEventListener("click", async () => {
+      const urlVal = document.getElementById("gasUrlInput").value.trim();
+      const tokVal = document.getElementById("gasTokenInput").value.trim();
+      const statusEl = document.getElementById("gasTestStatus");
+      if (!isValidGasUrl(urlVal)) {
+        statusEl.textContent = "⚠️ GAS WebアプリURL（https://script.google.com/macros/s/.../exec）を入力してください";
+        return;
+      }
+      if (!tokVal) {
+        statusEl.textContent = "⚠️ 合言葉トークンを入力してください";
+        return;
+      }
+      statusEl.textContent = "⏳ 接続テスト中...";
+      try {
+        const res = await fetch(urlVal, {
+          method: "POST",
+          mode: "cors",
+          redirect: "follow",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "ping", token: tokVal })
+        });
+        const data = await res.json();
+        if (data && data.ok) {
+          statusEl.textContent = `✅ 接続成功！（保存先フォルダ: ${data.folderName || "確認済み"}）`;
+        } else {
+          statusEl.textContent = `❌ エラー: ${(data && data.error) || "不明なエラー"}`;
+        }
+      } catch (err) {
+        statusEl.textContent = "❌ 接続に失敗しました。GASのデプロイ設定で「アクセスできるユーザー：全員」になっているか確認してください。";
+      }
+    });
+
     document.getElementById("saveSettingsBtn").addEventListener("click", () => {
+      const nextGasUrl = document.getElementById("gasUrlInput").value.trim();
+      const nextGasToken = document.getElementById("gasTokenInput").value.trim();
+      if (nextGasUrl && !isValidGasUrl(nextGasUrl)) {
+        document.getElementById("gasTestStatus").textContent = "⚠️ URLは https://script.google.com/macros/s/.../exec の形式で入力してください";
+        return;
+      }
+      gasWebhookUrl = nextGasUrl;
+      gasSecretToken = nextGasToken;
       driveFolderUrl = document.getElementById("driveUrlInput").value.trim();
-      try { localStorage.setItem(K_DRIVE_URL, driveFolderUrl); } catch (_) {}
+      try {
+        localStorage.setItem(K_GAS_URL, gasWebhookUrl);
+        localStorage.setItem(K_GAS_TOKEN, gasSecretToken);
+        localStorage.setItem(K_DRIVE_URL, driveFolderUrl);
+      } catch (_) {}
       updateDriveLinkUI();
       document.getElementById("settingsModal").classList.add("hidden");
-      showToast("設定をこの端末に保存しました");
+      showToast(isValidGasUrl(gasWebhookUrl)
+        ? "✅ 設定を保存しました！「☁️ Driveへ一発保存」が使えます"
+        : "設定をこの端末に保存しました");
     });
 
     // ==================== CANVAS ENGINE ====================
@@ -1155,8 +1483,8 @@
       return { canvas: out, filename, memo, label: ts.label };
     }
 
-    function addHistoryEntry(dataUrl, blob, filename, memo) {
-      sessionHistory.unshift({ dataUrl, blob, filename, memo });
+    function addHistoryEntry(dataUrl, blob, filename, memo, driveUrl = "") {
+      sessionHistory.unshift({ dataUrl, blob, filename, memo, driveUrl });
       const card = document.getElementById("historyCard");
       const grid = document.getElementById("historyGrid");
       const count = document.getElementById("historyCount");
@@ -1166,9 +1494,13 @@
       grid.innerHTML = sessionHistory.map((item, idx) => `
         <div class="history-item">
           <img src="${item.dataUrl}" alt="${escapeHtml(item.filename)}" />
-          <div style="font-family:monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.filename)}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+            <span style="font-family:monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.filename)}</span>
+            ${item.driveUrl ? '<span class="status-pill ok">☁️ 保存済</span>' : ""}
+          </div>
           ${item.memo ? `<div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">メモ: ${escapeHtml(item.memo)}</div>` : ""}
           <div class="tool-group">
+            ${item.driveUrl ? `<a href="${escapeHtml(item.driveUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-link">☁️ 開く</a>` : ""}
             <button type="button" class="btn btn-sm reshare-btn" data-idx="${idx}">📤 共有</button>
             <a href="${item.dataUrl}" download="${escapeHtml(item.filename)}" class="btn btn-sm">💾 保存</a>
           </div>
@@ -1183,6 +1515,65 @@
         });
       });
     }
+
+    async function uploadPngToDrive(dataUrl, filename, memo) {
+      const imageBase64 = dataUrl.replace(/^data:image\/png;base64,/, "");
+      const res = await fetch(gasWebhookUrl, {
+        method: "POST",
+        mode: "cors",
+        redirect: "follow",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "upload",
+          token: gasSecretToken,
+          filename,
+          imageBase64,
+          unit: currentProblem.u || "math",
+          title: currentProblem.t || "",
+          memo: memo || ""
+        })
+      });
+      const text = await res.text();
+      let data = null;
+      try { data = JSON.parse(text); } catch (_) {}
+      if (!data || !data.ok) {
+        throw new Error((data && data.error) || `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    document.getElementById("directUploadBtn").addEventListener("click", async () => {
+      if (!isValidGasUrl(gasWebhookUrl) || !gasSecretToken) {
+        openSettingsModal(true);
+        showToast("初回のみ「GAS WebアプリURL」を設定すると、1タップでDriveへ直接保存できます");
+        return;
+      }
+      if (!strokes.length) {
+        showToast("まだ手書きがありません。途中式を書いてから押してください。");
+        return;
+      }
+      if (isUploading) return;
+
+      const btn = document.getElementById("directUploadBtn");
+      isUploading = true;
+      btn.disabled = true;
+      btn.textContent = "⏳ Driveへ保存中...";
+      try {
+        const { canvas: out, filename, memo } = buildExport();
+        const dataUrl = out.toDataURL("image/png");
+        const blob = await new Promise((res) => out.toBlob(res, "image/png"));
+        const result = await uploadPngToDrive(dataUrl, filename, memo);
+        addHistoryEntry(dataUrl, blob, result.name || filename, memo, result.url || driveFolderUrl);
+        showToast(`✅ Driveへ保存しました！（${result.name || filename}）→ チャットで「書いたから見て」と送信してください`);
+      } catch (err) {
+        console.error("Direct Drive upload failed", err);
+        showToast(`❌ Drive保存に失敗しました（${err && err.message ? err.message : "接続エラー"}）。⚙️設定の接続テストを確認してください`, true);
+      } finally {
+        isUploading = false;
+        btn.disabled = false;
+        updateDriveLinkUI();
+      }
+    });
 
     async function triggerShareOrDownload(blob, dataUrl, filename) {
       const file = new File([blob], filename, { type: "image/png" });
@@ -1250,6 +1641,10 @@
         }
         const savedDrive = localStorage.getItem(K_DRIVE_URL);
         if (savedDrive) driveFolderUrl = savedDrive;
+        const savedGasUrl = localStorage.getItem(K_GAS_URL);
+        if (savedGasUrl) gasWebhookUrl = savedGasUrl;
+        const savedGasToken = localStorage.getItem(K_GAS_TOKEN);
+        if (savedGasToken) gasSecretToken = savedGasToken;
         const savedGoal = localStorage.getItem(K_GOAL);
         if (savedGoal) document.getElementById("goalSubText").textContent = savedGoal;
         const savedRecent = JSON.parse(localStorage.getItem(K_RECENT) || "[]");
