@@ -581,6 +581,7 @@
               <option value="math">📂 数学 (math)</option>
               <option value="english">📂 英語 (english)</option>
               <option value="history">📂 歴史・近現代史 (history)</option>
+              <option value="novel">📂 短編小説創作 (novel)</option>
             </select>
             <button id="sharePngBtn" type="button" class="btn">📤 共有</button>
             <button id="downloadPngBtn" type="button" class="btn">💾 PNG保存</button>
@@ -614,7 +615,7 @@
         <strong>問題を編集 / 入力</strong>
         <button id="closeEditModalBtn" type="button" class="btn btn-sm">✕</button>
       </div>
-      <input id="editUnitInput" type="text" placeholder="単元ID（例: M1-03 / E2-01 / H0-01）" />
+      <input id="editUnitInput" type="text" placeholder="単元ID（例: M1-03 / E2-01 / H0-01 / N0-01）" />
       <input id="editTitleInput" type="text" placeholder="問題タイトル" />
       <textarea id="editBodyInput" rows="4" placeholder="問題文（分数は [[分子 / 分母]] と書くと見やすく表示されます）"></textarea>
       <input id="editHintInput" type="text" placeholder="ヒント（任意）" />
@@ -678,6 +679,8 @@
         <input id="driveUrlEnglishInput" type="url" placeholder="https://drive.google.com/drive/folders/..." />
         <label class="muted" for="driveUrlHistoryInput">歴史・近現代史（history）</label>
         <input id="driveUrlHistoryInput" type="url" placeholder="https://drive.google.com/drive/folders/..." />
+        <label class="muted" for="driveUrlNovelInput">短編小説創作（novel）</label>
+        <input id="driveUrlNovelInput" type="url" placeholder="https://drive.google.com/drive/folders/..." />
         <div id="extraSubjectFoldersStatus" class="muted"></div>
       </div>
 
@@ -833,7 +836,8 @@
     const SUBJECT_LABELS = {
       math: "数学",
       english: "英語",
-      history: "歴史・近現代史"
+      history: "歴史・近現代史",
+      novel: "短編小説創作"
     };
 
     function normalizeSubjectKey(raw) {
@@ -848,6 +852,7 @@
       if (/^M\d/.test(upper) || upper === "MATH") return "math";
       if (/^E\d/.test(upper) || upper === "ENG" || upper === "ENGLISH") return "english";
       if (/^H\d/.test(upper) || upper === "HIST" || upper === "HISTORY") return "history";
+      if (/^N\d/.test(upper) || upper === "NOVEL") return "novel";
       const prefix = u.split("-")[0].toLowerCase();
       if (prefix && subjectFolders[prefix]) return prefix;
       return "";
@@ -917,7 +922,7 @@
       const sel = document.getElementById("subjectRouteSelect");
       if (!sel) return;
       const detected = normalizeSubjectKey(currentProblem.s) || inferSubjectFromUnit(currentProblem.u);
-      const knownKeys = Array.from(new Set(["math", "english", "history", ...Object.keys(subjectFolders)]));
+      const knownKeys = Array.from(new Set(["math", "english", "history", "novel", ...Object.keys(subjectFolders)]));
       const autoLabel = detected
         ? `📂 保存先: 自動（${getSubjectLabel(detected)}）`
         : "📂 保存先: 自動判定";
@@ -943,6 +948,7 @@
         `  if (/^M\\d/.test(u) || u === "MATH") return "math";`,
         `  if (/^E\\d/.test(u) || u === "ENG" || u === "ENGLISH") return "english";`,
         `  if (/^H\\d/.test(u) || u === "HIST" || u === "HISTORY") return "history";`,
+        `  if (/^N\\d/.test(u) || u === "NOVEL") return "novel";`,
         `  return "";`,
         `}`,
         ``,
@@ -1271,7 +1277,8 @@
       document.getElementById("driveUrlMathInput").value = subjectFolders.math || "";
       document.getElementById("driveUrlEnglishInput").value = subjectFolders.english || "";
       document.getElementById("driveUrlHistoryInput").value = subjectFolders.history || "";
-      const extras = Object.keys(subjectFolders).filter((k) => !["math", "english", "history"].includes(k));
+      document.getElementById("driveUrlNovelInput").value = subjectFolders.novel || "";
+      const extras = Object.keys(subjectFolders).filter((k) => !["math", "english", "history", "novel"].includes(k));
       document.getElementById("extraSubjectFoldersStatus").textContent = extras.length
         ? `その他の自動登録教科: ${extras.join(", ")}`
         : "";
@@ -1317,9 +1324,11 @@
       const mUrl = normalizeDriveUrl(document.getElementById("driveUrlMathInput").value);
       const eUrl = normalizeDriveUrl(document.getElementById("driveUrlEnglishInput").value);
       const hUrl = normalizeDriveUrl(document.getElementById("driveUrlHistoryInput").value);
+      const nUrl = normalizeDriveUrl(document.getElementById("driveUrlNovelInput").value);
       if (mUrl) nextMap.math = mUrl;
       if (eUrl) nextMap.english = eUrl;
       if (hUrl) nextMap.history = hUrl;
+      if (nUrl) nextMap.novel = nUrl;
       const cfgHash = encodeBase64UrlJson({ gasUrl: urlVal, gasToken: tokVal, driveUrl: drvVal, subjectFolders: nextMap });
       const base = window.location.origin + window.location.pathname;
       const link = `${base}#cfg=${cfgHash}`;
@@ -1382,7 +1391,8 @@
       const subjectInputs = {
         math: document.getElementById("driveUrlMathInput").value,
         english: document.getElementById("driveUrlEnglishInput").value,
-        history: document.getElementById("driveUrlHistoryInput").value
+        history: document.getElementById("driveUrlHistoryInput").value,
+        novel: document.getElementById("driveUrlNovelInput").value
       };
       Object.entries(subjectInputs).forEach(([k, val]) => {
         const norm = normalizeDriveUrl(val);
