@@ -310,9 +310,9 @@
       width: 100%;
       cursor: crosshair;
       touch-action: none;
-    }
-    #drawCanvas.pen-only {
-      touch-action: pan-y;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
     .canvas-placeholder {
       position: absolute;
@@ -1527,12 +1527,68 @@
       };
     }
 
+    const PALM_SIZE_PX = 38;
+    let activePointerId = null;
+    let activePointerType = "";
+    let activeStrokeStartedAt = 0;
+    let lastPenEventAt = 0;
+
+    function isPalmTouch(e) {
+      if (e.pointerType !== "touch") return false;
+      const w = e.width || 0;
+      const h = e.height || 0;
+      if (Math.max(w, h) >= PALM_SIZE_PX) return true;
+      if (e.isPrimary === false) return true;
+      return false;
+    }
+
+    function cancelActiveStroke() {
+      isDrawing = false;
+      activeStroke = null;
+      activePointerId = null;
+      activePointerType = "";
+      activeStrokeStartedAt = 0;
+      renderCanvas();
+    }
+
+    // Prevent iPadOS Safari/Chrome loupe, selection, and palm scroll jitter on canvas
+    canvas.addEventListener("touchstart", (e) => {
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+
     canvas.addEventListener("pointerdown", (e) => {
-      if (penOnly && e.pointerType === "touch") return;
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const now = Date.now();
+      if (e.pointerType === "pen") {
+        lastPenEventAt = now;
+        // If a palm touch started just before the stylus landed, discard that accidental stroke
+        if (isDrawing && activePointerType === "touch" && now - activeStrokeStartedAt < 400) {
+          cancelActiveStroke();
+        }
+        // Auto-enable pen-only mode once a real stylus (pointerType="pen") is detected
+        try {
+          if (!penOnly && localStorage.getItem(K_PEN_ONLY) === null) {
+            penOnly = true;
+            localStorage.setItem(K_PEN_ONLY, "1");
+            updatePenOnlyUI();
+            showToast("✏️ スタイラスペンを検知しました！「✋ ペン専用 ON」で手の誤描画を防止します");
+          }
+        } catch (_) {}
+      } else if (e.pointerType === "touch") {
+        if (penOnly) return;
+        if (now - lastPenEventAt < 1800) return;
+        if (isPalmTouch(e)) return;
+      } else if (e.pointerType === "mouse") {
+        if (e.button !== 0) return;
+      }
+
+      if (isDrawing && activePointerId !== null && activePointerId !== e.pointerId) return;
+
       e.preventDefault();
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
       isDrawing = true;
+      activePointerId = e.pointerId;
+      activePointerType = e.pointerType || "";
+      activeStrokeStartedAt = now;
       redoStack = [];
       activeStroke = {
         tool: activeTool,
@@ -1544,11 +1600,22 @@
     });
 
     canvas.addEventListener("pointermove", (e) => {
-      if (!isDrawing || !activeStroke) return;
-      if (penOnly && e.pointerType === "touch") return;
+      if (!isDrawing || !activeStroke || e.pointerId !== activePointerId) return;
+      if (e.pointerType === "pen") {
+        lastPenEventAt = Date.now();
+      } else if (e.pointerType === "touch") {
+        if (penOnly || isPalmTouch(e)) {
+          cancelActiveStroke();
+          return;
+        }
+      }
       e.preventDefault();
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
       for (const ce of evs) {
+        if (ce.pointerType === "touch" && isPalmTouch(ce)) {
+          cancelActiveStroke();
+          return;
+        }
         const pt = getPt(ce);
         const prev = activeStroke.points[activeStroke.points.length - 1];
         if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.001) {
@@ -1558,16 +1625,31 @@
       renderCanvas();
     });
 
-    function endStroke() {
+    function endStroke(e) {
       if (!isDrawing || !activeStroke) return;
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+      if (activePointerType === "pen") lastPenEventAt = Date.now();
       isDrawing = false;
       strokes.push(activeStroke);
       activeStroke = null;
+      activePointerId = null;
+      activePointerType = "";
+      activeStrokeStartedAt = 0;
       try { localStorage.setItem(K_STROKES, JSON.stringify(strokes)); } catch (_) {}
       renderCanvas();
     }
+
     canvas.addEventListener("pointerup", endStroke);
-    canvas.addEventListener("pointercancel", endStroke);
+    canvas.addEventListener("pointercancel", (e) => {
+      if (!isDrawing || !activeStroke) return;
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+      // On iPadOS, palm touches are canceled via pointercancel: discard them instead of saving!
+      if (activePointerType === "touch") {
+        cancelActiveStroke();
+      } else {
+        endStroke(e);
+      }
+    });
 
     // ==================== TOOLBAR ACTIONS ====================
     function setTool(tool) {
@@ -1590,7 +1672,9 @@
       penOnly = !penOnly;
       try { localStorage.setItem(K_PEN_ONLY, penOnly ? "1" : "0"); } catch (_) {}
       updatePenOnlyUI();
-      showToast(penOnly ? "ペン専用 ON（指タッチでの誤描画を防止します）" : "ペン専用 OFF（指・ペン・マウスすべて描画可）");
+      showToast(penOnly
+        ? "✋ ペン専用 ON（手・指タッチを完全ブロック。ペンで書けない場合はOFFに戻してください）"
+        : "✋ ペン専用 OFF（指・互換ペン対応／手のひら大面積タッチは自動除外します）");
     });
 
     document.querySelectorAll(".color-btn").forEach((btn) => {
