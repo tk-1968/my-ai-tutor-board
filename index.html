@@ -576,6 +576,12 @@
         <div class="action-row">
           <div class="tool-group">
             <button id="directUploadBtn" type="button" class="btn btn-primary">☁️ Driveへ一発保存</button>
+            <select id="subjectRouteSelect" aria-label="保存先教科の自動振り分け" title="保存先の教科フォルダを選択（通常は問題リンクや単元IDから自動判定）">
+              <option value="">📂 保存先: 自動判定</option>
+              <option value="math">📂 数学 (math)</option>
+              <option value="english">📂 英語 (english)</option>
+              <option value="history">📂 歴史・近現代史 (history)</option>
+            </select>
             <button id="sharePngBtn" type="button" class="btn">📤 共有</button>
             <button id="downloadPngBtn" type="button" class="btn">💾 PNG保存</button>
             <a id="openDriveBtn" href="#" target="_blank" rel="noopener" class="btn btn-link hidden">📂 Driveフォルダ ↗</a>
@@ -608,7 +614,7 @@
         <strong>問題を編集 / 入力</strong>
         <button id="closeEditModalBtn" type="button" class="btn btn-sm">✕</button>
       </div>
-      <input id="editUnitInput" type="text" placeholder="単元ID（例: M1-03）" />
+      <input id="editUnitInput" type="text" placeholder="単元ID（例: M1-03 / E2-01 / H0-01）" />
       <input id="editTitleInput" type="text" placeholder="問題タイトル" />
       <textarea id="editBodyInput" rows="4" placeholder="問題文（分数は [[分子 / 分母]] と書くと見やすく表示されます）"></textarea>
       <input id="editHintInput" type="text" placeholder="ヒント（任意）" />
@@ -661,7 +667,21 @@
         </details>
       </div>
 
-      <label class="muted" for="driveUrlInput">Googleドライブ手書きフォルダURL（任意・端末内のみ保存）</label>
+      <div class="settings-box">
+        <div class="problem-head">
+          <strong>📂 教科別の自動振り分け先（handwriting フォルダURL）</strong>
+          <span class="muted">問題リンク受信時に自動登録</span>
+        </div>
+        <label class="muted" for="driveUrlMathInput">数学（math）</label>
+        <input id="driveUrlMathInput" type="url" placeholder="https://drive.google.com/drive/folders/..." />
+        <label class="muted" for="driveUrlEnglishInput">英語（english）</label>
+        <input id="driveUrlEnglishInput" type="url" placeholder="https://drive.google.com/drive/folders/..." />
+        <label class="muted" for="driveUrlHistoryInput">歴史・近現代史（history）</label>
+        <input id="driveUrlHistoryInput" type="url" placeholder="https://drive.google.com/drive/folders/..." />
+        <div id="extraSubjectFoldersStatus" class="muted"></div>
+      </div>
+
+      <label class="muted" for="driveUrlInput">既定のGoogleドライブ手書きフォルダURL（教科未判定時のフォールバック）</label>
       <input id="driveUrlInput" type="url" placeholder="https://drive.google.com/drive/folders/..." />
 
       <p class="muted" style="margin:0;">
@@ -679,6 +699,7 @@
     const K_RECENT = "matb_recent_problems_v1";
     const K_STROKES = "matb_draft_strokes_v1";
     const K_DRIVE_URL = "matb_drive_url_v1";
+    const K_SUBJECT_FOLDERS = "matb_subject_folders_v1";
     const K_GAS_URL = "matb_gas_url_v1";
     const K_GAS_TOKEN = "matb_gas_token_v1";
     const K_GOAL = "matb_goal_text_v1";
@@ -690,7 +711,9 @@
       u: "NOTE",
       t: "問題待機中（自由メモモード）",
       b: "AI先生のチャットから問題リンクをタップすると、ここに問題とヒントが自動で表示されます。このまま自由ノートとしても使えます。",
-      h: ""
+      h: "",
+      s: "",
+      d: ""
     };
     let recentProblems = [];
     let strokes = [];
@@ -704,6 +727,8 @@
     let penOnly = false;
     let canvasLogicalHeight = 720;
     let driveFolderUrl = "";
+    let subjectFolders = {};
+    let selectedSubjectOverride = "";
     let gasWebhookUrl = "";
     let gasSecretToken = "";
     let isUploading = false;
@@ -804,6 +829,106 @@
       }
     }
 
+    // ==================== SUBJECT AUTO-ROUTING ====================
+    const SUBJECT_LABELS = {
+      math: "数学",
+      english: "英語",
+      history: "歴史・近現代史"
+    };
+
+    function normalizeSubjectKey(raw) {
+      const s = String(raw || "").trim().toLowerCase();
+      return /^[a-z][a-z0-9_-]{0,31}$/.test(s) ? s : "";
+    }
+
+    function inferSubjectFromUnit(unit) {
+      const u = String(unit || "").trim();
+      if (!u) return "";
+      const upper = u.toUpperCase();
+      if (/^M\d/.test(upper) || upper === "MATH") return "math";
+      if (/^E\d/.test(upper) || upper === "ENG" || upper === "ENGLISH") return "english";
+      if (/^H\d/.test(upper) || upper === "HIST" || upper === "HISTORY") return "history";
+      const prefix = u.split("-")[0].toLowerCase();
+      if (prefix && subjectFolders[prefix]) return prefix;
+      return "";
+    }
+
+    function getSubjectLabel(key) {
+      const k = normalizeSubjectKey(key);
+      if (!k) return "自動判定";
+      return SUBJECT_LABELS[k] || k;
+    }
+
+    function normalizeDriveUrl(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return "";
+      if (/^https:\/\/drive\.google\.com\//.test(s)) return s;
+      if (/^[A-Za-z0-9_-]{10,}$/.test(s)) return `https://drive.google.com/drive/folders/${s}`;
+      return "";
+    }
+
+    function saveSubjectFolders() {
+      try { localStorage.setItem(K_SUBJECT_FOLDERS, JSON.stringify(subjectFolders)); } catch (_) {}
+    }
+
+    function registerSubjectFolder(subject, urlOrId) {
+      const key = normalizeSubjectKey(subject);
+      const url = normalizeDriveUrl(urlOrId);
+      if (!key || !url) return false;
+      subjectFolders[key] = url;
+      saveSubjectFolders();
+      return true;
+    }
+
+    function mergeSubjectFoldersMap(mapObj) {
+      if (!mapObj || typeof mapObj !== "object") return 0;
+      let count = 0;
+      Object.entries(mapObj).forEach(([k, v]) => {
+        if (registerSubjectFolder(k, v)) count += 1;
+      });
+      return count;
+    }
+
+    function resolveActiveSubject() {
+      return (
+        normalizeSubjectKey(selectedSubjectOverride) ||
+        normalizeSubjectKey(currentProblem.s) ||
+        inferSubjectFromUnit(currentProblem.u) ||
+        ""
+      );
+    }
+
+    function resolveTargetDriveUrl() {
+      const overrideKey = normalizeSubjectKey(selectedSubjectOverride);
+      if (overrideKey && subjectFolders[overrideKey]) {
+        return subjectFolders[overrideKey];
+      }
+      if (!overrideKey && currentProblem.d && /^https:\/\/drive\.google\.com\//.test(currentProblem.d)) {
+        return currentProblem.d;
+      }
+      const activeSubj = resolveActiveSubject();
+      if (activeSubj && subjectFolders[activeSubj]) {
+        return subjectFolders[activeSubj];
+      }
+      return driveFolderUrl;
+    }
+
+    function renderSubjectRouteSelect() {
+      const sel = document.getElementById("subjectRouteSelect");
+      if (!sel) return;
+      const detected = normalizeSubjectKey(currentProblem.s) || inferSubjectFromUnit(currentProblem.u);
+      const knownKeys = Array.from(new Set(["math", "english", "history", ...Object.keys(subjectFolders)]));
+      const autoLabel = detected
+        ? `📂 保存先: 自動（${getSubjectLabel(detected)}）`
+        : "📂 保存先: 自動判定";
+      sel.innerHTML = `<option value="">${escapeHtml(autoLabel)}</option>` +
+        knownKeys.map((k) => {
+          const mark = subjectFolders[k] ? "✓" : "";
+          return `<option value="${escapeHtml(k)}">📂 ${escapeHtml(getSubjectLabel(k))} (${escapeHtml(k)})${mark ? " " + mark : ""}</option>`;
+        }).join("");
+      sel.value = selectedSubjectOverride || "";
+    }
+
     function buildGasScriptCode(folderId, token) {
       const fid = folderId || "ここにGoogleドライブのhandwritingフォルダIDを入力";
       const tok = token || "ここに合言葉トークンを入力";
@@ -811,24 +936,65 @@
         `const SECRET_TOKEN = ${JSON.stringify(tok)};`,
         `const FOLDER_ID = ${JSON.stringify(fid)};`,
         ``,
+        `function inferSubject(data) {`,
+        `  const s = String(data.subject || "").trim().toLowerCase();`,
+        `  if (/^[a-z][a-z0-9_-]{0,31}$/.test(s)) return s;`,
+        `  const u = String(data.unit || "").trim().toUpperCase();`,
+        `  if (/^M\\d/.test(u) || u === "MATH") return "math";`,
+        `  if (/^E\\d/.test(u) || u === "ENG" || u === "ENGLISH") return "english";`,
+        `  if (/^H\\d/.test(u) || u === "HIST" || u === "HISTORY") return "history";`,
+        `  return "";`,
+        `}`,
+        ``,
+        `function getOrCreateChild(parent, name) {`,
+        `  const it = parent.getFoldersByName(name);`,
+        `  return it.hasNext() ? it.next() : parent.createFolder(name);`,
+        `}`,
+        ``,
+        `function resolveTargetFolder(data) {`,
+        `  const reqFolderId = data.folderId ? String(data.folderId).trim() : "";`,
+        `  if (/^[A-Za-z0-9_-]{10,}$/.test(reqFolderId)) {`,
+        `    return DriveApp.getFolderById(reqFolderId);`,
+        `  }`,
+        `  const base = DriveApp.getFolderById(FOLDER_ID);`,
+        `  const subject = inferSubject(data);`,
+        `  if (!subject) return base;`,
+        `  try {`,
+        `    const p1 = base.getParents();`,
+        `    if (p1.hasNext()) {`,
+        `      const subjDir = p1.next();`,
+        `      const p2 = subjDir.getParents();`,
+        `      if (p2.hasNext()) {`,
+        `        const subjectsRoot = p2.next();`,
+        `        if (subjectsRoot.getName() === "subjects") {`,
+        `          const targetSubj = getOrCreateChild(subjectsRoot, subject);`,
+        `          return getOrCreateChild(targetSubj, "handwriting");`,
+        `        }`,
+        `      }`,
+        `    }`,
+        `  } catch (_) {}`,
+        `  return base;`,
+        `}`,
+        ``,
         `function doPost(e) {`,
         `  try {`,
         `    const data = JSON.parse((e && e.postData && e.postData.contents) || "{}");`,
         `    if (!SECRET_TOKEN || data.token !== SECRET_TOKEN) {`,
         `      return jsonResponse({ ok: false, error: "トークンが一致しません" });`,
         `    }`,
-        `    const reqFolderId = data.folderId ? String(data.folderId).trim() : "";`,
-        `    const targetFolderId = /^[A-Za-z0-9_-]{10,}$/.test(reqFolderId) ? reqFolderId : FOLDER_ID;`,
-        `    const folder = DriveApp.getFolderById(targetFolderId);`,
+        `    const folder = resolveTargetFolder(data);`,
+        `    const parentIt = folder.getParents();`,
+        `    const parentName = parentIt.hasNext() ? parentIt.next().getName() : "";`,
+        `    const folderLabel = parentName ? parentName + "/" + folder.getName() : folder.getName();`,
         `    if (data.action === "ping") {`,
-        `      return jsonResponse({ ok: true, folderName: folder.getName() });`,
+        `      return jsonResponse({ ok: true, folderName: folderLabel });`,
         `    }`,
         `    const rawName = String(data.filename || "handwriting.png").replace(/[^A-Za-z0-9._-]/g, "_");`,
         `    const filename = rawName.endsWith(".png") ? rawName : rawName + ".png";`,
         `    const bytes = Utilities.base64Decode(data.imageBase64 || "");`,
         `    const blob = Utilities.newBlob(bytes, "image/png", filename);`,
         `    const file = folder.createFile(blob);`,
-        `    return jsonResponse({ ok: true, id: file.getId(), name: file.getName(), url: file.getUrl() });`,
+        `    return jsonResponse({ ok: true, id: file.getId(), name: file.getName(), url: file.getUrl(), folderName: folderLabel });`,
         `  } catch (err) {`,
         `    return jsonResponse({ ok: false, error: String(err) });`,
         `  }`,
@@ -895,9 +1061,13 @@
     }
 
     function updateDriveLinkUI() {
+      renderSubjectRouteSelect();
+      const targetUrl = resolveTargetDriveUrl();
+      const activeSubj = resolveActiveSubject();
       const link = document.getElementById("openDriveBtn");
-      if (driveFolderUrl && /^https:\/\/drive\.google\.com\//.test(driveFolderUrl)) {
-        link.href = driveFolderUrl;
+      if (targetUrl && /^https:\/\/drive\.google\.com\//.test(targetUrl)) {
+        link.href = targetUrl;
+        link.textContent = activeSubj ? `📂 ${getSubjectLabel(activeSubj)}フォルダ ↗` : "📂 Driveフォルダ ↗";
         link.classList.remove("hidden");
       } else {
         link.classList.add("hidden");
@@ -916,8 +1086,11 @@
         badgeEl.classList.toggle("ok", ready);
       }
       if (guideEl) {
+        const routeNote = activeSubj
+          ? `（自動振り分け先：<strong>${escapeHtml(getSubjectLabel(activeSubj))} / ${escapeHtml(activeSubj)}</strong>${subjectFolders[activeSubj] || currentProblem.d ? "" : "・既定フォルダ"}）`
+          : "";
         guideEl.innerHTML = ready
-          ? '<strong>提出手順：</strong>「☁️ Driveへ一発保存」を押すだけで Googleドライブへ直接保存されます → チャットで「書いたから見て」と送信'
+          ? `<strong>提出手順：</strong>「☁️ Driveへ一発保存」を押すだけで Googleドライブへ自動振り分け保存されます${routeNote} → チャットで「書いたから見て」と送信`
           : '<strong>一発保存の設定：</strong>初回だけ「☁️ Drive一発保存を設定」（⚙️ 設定）で Google Apps Script を連携すると、共有シートなしで1タップ保存できます（未設定の間は「📤 共有」からも保存可）';
       }
     }
@@ -942,8 +1115,11 @@
               driveFolderUrl = String(cfg.driveUrl).trim();
               try { localStorage.setItem(K_DRIVE_URL, driveFolderUrl); } catch (_) {}
             }
+            if (cfg.subjectFolders || cfg.sf) {
+              mergeSubjectFoldersMap(cfg.subjectFolders || cfg.sf);
+            }
             updateDriveLinkUI();
-            showToast("✅ Drive一発保存の設定をこの端末に取り込みました！");
+            showToast("✅ Drive一発保存・教科振り分け設定をこの端末に取り込みました！");
             handled = true;
           }
         } catch (err) {
@@ -959,28 +1135,41 @@
       try {
         const data = decodeBase64UrlJson(m[1]);
         if (data && (data.t || data.b)) {
+          if (data.sf && typeof data.sf === "object") {
+            mergeSubjectFoldersMap(data.sf);
+          }
           const prevKey = `${currentProblem.u}|${currentProblem.t}|${currentProblem.b}`;
+          const subj = normalizeSubjectKey(data.s) || inferSubjectFromUnit(data.u);
+          const incomingDrive = normalizeDriveUrl(data.d);
+          if (subj && incomingDrive) {
+            registerSubjectFolder(subj, incomingDrive);
+          }
+          const resolvedDrive = incomingDrive || (subj && subjectFolders[subj]) || "";
           const nextProb = {
-            u: data.u || "MATH",
+            u: data.u || "NOTE",
             t: data.t || "問題",
             b: data.b || "",
-            h: data.h || ""
+            h: data.h || "",
+            s: subj,
+            d: resolvedDrive
           };
           const nextKey = `${nextProb.u}|${nextProb.t}|${nextProb.b}`;
+          selectedSubjectOverride = "";
           currentProblem = nextProb;
           saveProblemToRecent(nextProb);
           renderProblem();
-          if (data.d && /^https:\/\/drive\.google\.com\//.test(data.d)) {
-            driveFolderUrl = data.d;
+          if (resolvedDrive) {
+            driveFolderUrl = resolvedDrive;
             try { localStorage.setItem(K_DRIVE_URL, driveFolderUrl); } catch (_) {}
-            updateDriveLinkUI();
           }
+          updateDriveLinkUI();
           if (data.g) {
             document.getElementById("goalSubText").textContent = data.g;
             try { localStorage.setItem(K_GOAL, data.g); } catch (_) {}
           }
           if (prevKey !== nextKey) {
-            showToast(`新しい問題を読み込みました：[${nextProb.u}] ${nextProb.t}`);
+            const subjSuffix = subj ? `（保存先: ${getSubjectLabel(subj)}）` : "";
+            showToast(`新しい問題を読み込みました：[${nextProb.u}] ${nextProb.t}${subjSuffix}`);
           }
           return true;
         }
@@ -1001,12 +1190,29 @@
     document.getElementById("recentProblemsSelect").addEventListener("change", (e) => {
       const idx = parseInt(e.target.value, 10);
       if (!Number.isNaN(idx) && recentProblems[idx]) {
-        currentProblem = { ...recentProblems[idx] };
+        const picked = { ...recentProblems[idx] };
+        picked.s = normalizeSubjectKey(picked.s) || inferSubjectFromUnit(picked.u);
+        if (!picked.d && picked.s && subjectFolders[picked.s]) {
+          picked.d = subjectFolders[picked.s];
+        }
+        selectedSubjectOverride = "";
+        currentProblem = picked;
         try { localStorage.setItem(K_PROBLEM, JSON.stringify(currentProblem)); } catch (_) {}
         renderProblem();
-        showToast(`問題を切り替えました：[${currentProblem.u}]`);
+        updateDriveLinkUI();
+        const subjSuffix = picked.s ? `（保存先: ${getSubjectLabel(picked.s)}）` : "";
+        showToast(`問題を切り替えました：[${currentProblem.u}]${subjSuffix}`);
       }
       e.target.value = "";
+    });
+
+    document.getElementById("subjectRouteSelect").addEventListener("change", (e) => {
+      selectedSubjectOverride = normalizeSubjectKey(e.target.value);
+      updateDriveLinkUI();
+      const activeSubj = resolveActiveSubject();
+      showToast(selectedSubjectOverride
+        ? `保存先フォルダを「${getSubjectLabel(selectedSubjectOverride)}」へ切り替えました`
+        : `保存先を自動判定（${activeSubj ? getSubjectLabel(activeSubj) : "既定"}）に戻しました`);
     });
 
     // Focus Mode
@@ -1031,21 +1237,26 @@
     document.getElementById("closeEditModalBtn").addEventListener("click", closeEditModal);
     document.getElementById("cancelEditBtn").addEventListener("click", closeEditModal);
     document.getElementById("saveEditBtn").addEventListener("click", () => {
+      const nextUnit = document.getElementById("editUnitInput").value.trim() || "NOTE";
+      const nextSubj = inferSubjectFromUnit(nextUnit) || normalizeSubjectKey(selectedSubjectOverride) || normalizeSubjectKey(currentProblem.s);
       currentProblem = {
-        u: document.getElementById("editUnitInput").value.trim() || "NOTE",
+        u: nextUnit,
         t: document.getElementById("editTitleInput").value.trim() || "自由ノート",
         b: document.getElementById("editBodyInput").value.trim(),
-        h: document.getElementById("editHintInput").value.trim()
+        h: document.getElementById("editHintInput").value.trim(),
+        s: nextSubj,
+        d: (nextSubj && subjectFolders[nextSubj]) || ""
       };
       saveProblemToRecent(currentProblem);
       renderProblem();
+      updateDriveLinkUI();
       closeEditModal();
     });
 
     // Settings Modal
     function refreshGasCodePreview() {
       const tokenVal = document.getElementById("gasTokenInput").value.trim();
-      const folderId = extractDriveFolderId(document.getElementById("driveUrlInput").value.trim() || driveFolderUrl);
+      const folderId = extractDriveFolderId(document.getElementById("driveUrlInput").value.trim() || resolveTargetDriveUrl());
       document.getElementById("gasCodePreview").textContent = buildGasScriptCode(folderId, tokenVal);
     }
 
@@ -1057,6 +1268,13 @@
       document.getElementById("gasUrlInput").value = gasWebhookUrl;
       document.getElementById("gasTokenInput").value = gasSecretToken;
       document.getElementById("driveUrlInput").value = driveFolderUrl;
+      document.getElementById("driveUrlMathInput").value = subjectFolders.math || "";
+      document.getElementById("driveUrlEnglishInput").value = subjectFolders.english || "";
+      document.getElementById("driveUrlHistoryInput").value = subjectFolders.history || "";
+      const extras = Object.keys(subjectFolders).filter((k) => !["math", "english", "history"].includes(k));
+      document.getElementById("extraSubjectFoldersStatus").textContent = extras.length
+        ? `その他の自動登録教科: ${extras.join(", ")}`
+        : "";
       document.getElementById("gasTestStatus").textContent = "";
       document.getElementById("gasHelpDetails").open = Boolean(expandHelp || !isValidGasUrl(gasWebhookUrl));
       refreshGasCodePreview();
@@ -1095,12 +1313,19 @@
         document.getElementById("gasTestStatus").textContent = "⚠️ 先に GAS WebアプリURL とトークンを入力してください";
         return;
       }
-      const cfgHash = encodeBase64UrlJson({ gasUrl: urlVal, gasToken: tokVal, driveUrl: drvVal });
+      const nextMap = { ...subjectFolders };
+      const mUrl = normalizeDriveUrl(document.getElementById("driveUrlMathInput").value);
+      const eUrl = normalizeDriveUrl(document.getElementById("driveUrlEnglishInput").value);
+      const hUrl = normalizeDriveUrl(document.getElementById("driveUrlHistoryInput").value);
+      if (mUrl) nextMap.math = mUrl;
+      if (eUrl) nextMap.english = eUrl;
+      if (hUrl) nextMap.history = hUrl;
+      const cfgHash = encodeBase64UrlJson({ gasUrl: urlVal, gasToken: tokVal, driveUrl: drvVal, subjectFolders: nextMap });
       const base = window.location.origin + window.location.pathname;
       const link = `${base}#cfg=${cfgHash}`;
       const ok = await copyText(link);
       document.getElementById("gasTestStatus").textContent = ok
-        ? "✅ 別端末用の設定リンクをコピーしました（iPadで開くだけで自動設定されます）"
+        ? "✅ 別端末用の設定リンク（全教科の自動振り分け設定込み）をコピーしました"
         : "リンクのコピーに失敗しました";
     });
 
@@ -1118,13 +1343,20 @@
       }
       statusEl.textContent = "⏳ 接続テスト中...";
       try {
-        const folderId = extractDriveFolderId(document.getElementById("driveUrlInput").value.trim() || driveFolderUrl);
+        const activeSubj = resolveActiveSubject();
+        const folderId = extractDriveFolderId(resolveTargetDriveUrl() || document.getElementById("driveUrlInput").value.trim());
         const res = await fetch(urlVal, {
           method: "POST",
           mode: "cors",
           redirect: "follow",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ action: "ping", token: tokVal, folderId: folderId || undefined })
+          body: JSON.stringify({
+            action: "ping",
+            token: tokVal,
+            folderId: folderId || undefined,
+            subject: activeSubj || undefined,
+            unit: currentProblem.u || undefined
+          })
         });
         const data = await res.json();
         if (data && data.ok) {
@@ -1146,7 +1378,18 @@
       }
       gasWebhookUrl = nextGasUrl;
       gasSecretToken = nextGasToken;
-      driveFolderUrl = document.getElementById("driveUrlInput").value.trim();
+      driveFolderUrl = normalizeDriveUrl(document.getElementById("driveUrlInput").value) || document.getElementById("driveUrlInput").value.trim();
+      const subjectInputs = {
+        math: document.getElementById("driveUrlMathInput").value,
+        english: document.getElementById("driveUrlEnglishInput").value,
+        history: document.getElementById("driveUrlHistoryInput").value
+      };
+      Object.entries(subjectInputs).forEach(([k, val]) => {
+        const norm = normalizeDriveUrl(val);
+        if (norm) subjectFolders[k] = norm;
+        else if (!String(val || "").trim()) delete subjectFolders[k];
+      });
+      saveSubjectFolders();
       try {
         localStorage.setItem(K_GAS_URL, gasWebhookUrl);
         localStorage.setItem(K_GAS_TOKEN, gasSecretToken);
@@ -1155,7 +1398,7 @@
       updateDriveLinkUI();
       document.getElementById("settingsModal").classList.add("hidden");
       showToast(isValidGasUrl(gasWebhookUrl)
-        ? "✅ 設定を保存しました！「☁️ Driveへ一発保存」が使えます"
+        ? "✅ 設定を保存しました！教科別の自動振り分けで「☁️ Driveへ一発保存」が使えます"
         : "設定をこの端末に保存しました");
     });
 
@@ -1449,7 +1692,7 @@
 
         octx.fillStyle = "#1d4ed8";
         octx.font = "bold 17px -apple-system, sans-serif";
-        octx.fillText(`[${currentProblem.u || "MATH"}] ${currentProblem.t || ""}`, 24, 34);
+        octx.fillText(`[${currentProblem.u || "NOTE"}] ${currentProblem.t || ""}`, 24, 34);
 
         octx.fillStyle = "#64748b";
         octx.font = "13px -apple-system, sans-serif";
@@ -1482,7 +1725,7 @@
         octx.fillText(`メモ: ${memo}`, 24, y0 + 33);
       }
 
-      const unitSafe = (currentProblem.u || "math").replace(/[^A-Za-z0-9_-]/g, "");
+      const unitSafe = (currentProblem.u || resolveActiveSubject() || "note").replace(/[^A-Za-z0-9_-]/g, "");
       const filename = `${ts.file}_${unitSafe}.png`;
       return { canvas: out, filename, memo, label: ts.label };
     }
@@ -1522,7 +1765,9 @@
 
     async function uploadPngToDrive(dataUrl, filename, memo) {
       const imageBase64 = dataUrl.replace(/^data:image\/png;base64,/, "");
-      const folderId = extractDriveFolderId(driveFolderUrl);
+      const targetUrl = resolveTargetDriveUrl();
+      const folderId = extractDriveFolderId(targetUrl);
+      const activeSubj = resolveActiveSubject();
       const res = await fetch(gasWebhookUrl, {
         method: "POST",
         mode: "cors",
@@ -1532,9 +1777,10 @@
           action: "upload",
           token: gasSecretToken,
           folderId: folderId || undefined,
+          subject: activeSubj || undefined,
           filename,
           imageBase64,
-          unit: currentProblem.u || "math",
+          unit: currentProblem.u || activeSubj || "note",
           title: currentProblem.t || "",
           memo: memo || ""
         })
@@ -1569,8 +1815,11 @@
         const dataUrl = out.toDataURL("image/png");
         const blob = await new Promise((res) => out.toBlob(res, "image/png"));
         const result = await uploadPngToDrive(dataUrl, filename, memo);
-        addHistoryEntry(dataUrl, blob, result.name || filename, memo, result.url || driveFolderUrl);
-        showToast(`✅ Driveへ保存しました！（${result.name || filename}）→ チャットで「書いたから見て」と送信してください`);
+        const targetUrl = resolveTargetDriveUrl();
+        const activeSubj = resolveActiveSubject();
+        const destLabel = result.folderName || (activeSubj ? getSubjectLabel(activeSubj) : "Drive");
+        addHistoryEntry(dataUrl, blob, result.name || filename, memo, result.url || targetUrl);
+        showToast(`✅ ${destLabel}へ保存しました！（${result.name || filename}）→ チャットで「書いたから見て」と送信してください`);
       } catch (err) {
         console.error("Direct Drive upload failed", err);
         showToast(`❌ Drive保存に失敗しました（${err && err.message ? err.message : "接続エラー"}）。⚙️設定の接続テストを確認してください`, true);
@@ -1646,13 +1895,22 @@
 
     function buildChromeUrl() {
       const scheme = window.location.protocol === "https:" ? "googlechromes://" : "googlechrome://";
+      const activeSubj = resolveActiveSubject();
+      const targetDrive = resolveTargetDriveUrl();
       const payload = {
-        u: currentProblem.u || "MATH",
+        u: currentProblem.u || "NOTE",
         t: currentProblem.t || "",
         b: currentProblem.b || ""
       };
+      if (activeSubj) payload.s = activeSubj;
       if (currentProblem.h) payload.h = currentProblem.h;
-      if (driveFolderUrl && /^https:\/\/drive\.google\.com\//.test(driveFolderUrl)) payload.d = driveFolderUrl;
+      if (targetDrive && /^https:\/\/drive\.google\.com\//.test(targetDrive)) payload.d = targetDrive;
+      const sfIds = {};
+      Object.entries(subjectFolders).forEach(([k, v]) => {
+        const fid = extractDriveFolderId(v);
+        if (fid) sfIds[k] = fid;
+      });
+      if (Object.keys(sfIds).length) payload.sf = sfIds;
       const goalEl = document.getElementById("goalSubText");
       if (goalEl && goalEl.textContent) payload.g = goalEl.textContent;
 
@@ -1661,7 +1919,8 @@
         parts.push(`cfg=${encodeBase64UrlJson({
           gasUrl: gasWebhookUrl,
           gasToken: gasSecretToken,
-          driveUrl: driveFolderUrl
+          driveUrl: driveFolderUrl,
+          subjectFolders
         })}`);
       }
       return `${scheme}${window.location.host}${window.location.pathname}#${parts.join("&")}`;
@@ -1692,6 +1951,14 @@
         }
         const savedDrive = localStorage.getItem(K_DRIVE_URL);
         if (savedDrive) driveFolderUrl = savedDrive;
+        const savedSubjectFolders = JSON.parse(localStorage.getItem(K_SUBJECT_FOLDERS) || "{}");
+        if (savedSubjectFolders && typeof savedSubjectFolders === "object") {
+          Object.entries(savedSubjectFolders).forEach(([k, v]) => {
+            const key = normalizeSubjectKey(k);
+            const url = normalizeDriveUrl(v);
+            if (key && url) subjectFolders[key] = url;
+          });
+        }
         const savedGasUrl = localStorage.getItem(K_GAS_URL);
         if (savedGasUrl) gasWebhookUrl = savedGasUrl;
         const savedGasToken = localStorage.getItem(K_GAS_TOKEN);
