@@ -546,9 +546,11 @@
           </select>
 
           <select id="canvasHeightSelect" aria-label="ボード高さ">
-            <option value="520">標準</option>
-            <option value="720" selected>広め (iPad)</option>
-            <option value="960">大画面</option>
+            <option value="720">標準 (720px)</option>
+            <option value="1200" selected>広め (iPad・1200px)</option>
+            <option value="1800">ゆったり (1800px)</option>
+            <option value="2600">ロング (2600px)</option>
+            <option value="3600">超ロング (3600px)</option>
           </select>
         </div>
 
@@ -562,6 +564,9 @@
       <div class="canvas-wrap">
         <canvas id="drawCanvas"></canvas>
         <div id="emptyHint" class="canvas-placeholder">ここに途中式を書いてください（iPadペン・マウス対応）</div>
+      </div>
+      <div style="margin-top:6px;display:flex;justify-content:center;gap:8px;align-items:center;">
+        <button id="extendCanvasBtn" type="button" class="btn btn-sm" style="width:100%;max-width:340px;">＋ 下に余白を広げる（+480px）</button>
       </div>
 
       <div class="submit-row">
@@ -708,6 +713,10 @@
     const K_GOAL = "matb_goal_text_v1";
     const K_PEN_ONLY = "matb_pen_only_v1";
     const K_THEME = "matb_theme_v1";
+    const K_CANVAS_H = "matb_canvas_height_v1";
+    const DEFAULT_CANVAS_H = 1200;
+    const LEGACY_CANVAS_H = 720;
+    const MAX_CANVAS_H = 4000;
 
     // ==================== STATE ====================
     let currentProblem = {
@@ -728,7 +737,7 @@
     let activeWidth = 3.5;
     let paperMode = "grid";
     let penOnly = false;
-    let canvasLogicalHeight = 720;
+    let canvasLogicalHeight = DEFAULT_CANVAS_H;
     let driveFolderUrl = "";
     let subjectFolders = {};
     let selectedSubjectOverride = "";
@@ -1423,11 +1432,17 @@
       return { default: "#0f172a", blue: "#1d4ed8", red: "#dc2626", green: "#15803d" }[colorKey] || "#0f172a";
     }
 
+    function safeCanvasScale(w, h, preferred) {
+      const maxPixels = 12000000; // Keep safely below iOS WebKit's ~16MP canvas limit
+      const area = Math.max(1, w * h);
+      return Math.max(0.75, Math.min(preferred, Math.sqrt(maxPixels / area)));
+    }
+
     function resizeCanvas() {
       const wrap = canvas.parentElement;
       const cssW = Math.max(280, Math.floor(wrap.clientWidth));
       const cssH = canvasLogicalHeight;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = safeCanvasScale(cssW, cssH, Math.min(window.devicePixelRatio || 1, 2));
       canvas.style.height = cssH + "px";
       canvas.width = Math.floor(cssW * dpr);
       canvas.height = Math.floor(cssH * dpr);
@@ -1460,7 +1475,8 @@
 
     function drawStrokes(targetCtx, list, w, h, forExport) {
       const layer = document.createElement("canvas");
-      const scale = forExport ? 2 : Math.min(window.devicePixelRatio || 1, 2);
+      const preferred = forExport ? 2 : Math.min(window.devicePixelRatio || 1, 2);
+      const scale = safeCanvasScale(w, h, preferred);
       layer.width = Math.floor(w * scale);
       layer.height = Math.floor(h * scale);
       const lctx = layer.getContext("2d");
@@ -1694,9 +1710,73 @@
       paperMode = e.target.value;
       renderCanvas();
     });
-    document.getElementById("canvasHeightSelect").addEventListener("change", (e) => {
-      canvasLogicalHeight = parseInt(e.target.value, 10) || 720;
+    function rescaleStrokeY(list, ratio) {
+      if (!Array.isArray(list) || !Number.isFinite(ratio) || ratio <= 0 || Math.abs(ratio - 1) < 1e-6) return;
+      for (const st of list) {
+        if (!st || !Array.isArray(st.points)) continue;
+        for (const pt of st.points) {
+          pt.y = Math.max(0, Math.min(1, pt.y * ratio));
+        }
+      }
+    }
+
+    function syncHeightSelectUI() {
+      const sel = document.getElementById("canvasHeightSelect");
+      if (!sel) return;
+      const valStr = String(canvasLogicalHeight);
+      const existing = Array.from(sel.options).find((o) => o.value === valStr);
+      if (existing) {
+        sel.value = valStr;
+      } else {
+        let customOpt = sel.querySelector("option[data-custom='1']");
+        if (!customOpt) {
+          customOpt = document.createElement("option");
+          customOpt.dataset.custom = "1";
+          sel.appendChild(customOpt);
+        }
+        customOpt.value = valStr;
+        customOpt.textContent = `カスタム (${valStr}px)`;
+        sel.value = valStr;
+      }
+      const extBtn = document.getElementById("extendCanvasBtn");
+      if (extBtn) {
+        const atMax = canvasLogicalHeight >= MAX_CANVAS_H;
+        extBtn.disabled = atMax;
+        extBtn.textContent = atMax
+          ? `最大高さ（${MAX_CANVAS_H}px）に達しました`
+          : `＋ 下に余白を広げる（+480px｜現在 ${canvasLogicalHeight}px）`;
+      }
+    }
+
+    function setCanvasHeight(nextHeight, preserveStrokes = true) {
+      const clamped = Math.max(520, Math.min(MAX_CANVAS_H, Math.round(nextHeight) || DEFAULT_CANVAS_H));
+      const oldHeight = canvasLogicalHeight;
+      if (preserveStrokes && oldHeight !== clamped) {
+        const ratio = oldHeight / clamped;
+        rescaleStrokeY(strokes, ratio);
+        rescaleStrokeY(redoStack, ratio);
+        try { localStorage.setItem(K_STROKES, JSON.stringify(strokes)); } catch (_) {}
+      }
+      canvasLogicalHeight = clamped;
+      try { localStorage.setItem(K_CANVAS_H, String(clamped)); } catch (_) {}
+      syncHeightSelectUI();
       resizeCanvas();
+    }
+
+    document.getElementById("canvasHeightSelect").addEventListener("change", (e) => {
+      const targetH = parseInt(e.target.value, 10) || DEFAULT_CANVAS_H;
+      setCanvasHeight(targetH, true);
+      showToast(`ボードの高さを ${canvasLogicalHeight}px に変更しました`);
+    });
+
+    document.getElementById("extendCanvasBtn").addEventListener("click", () => {
+      const nextH = Math.min(MAX_CANVAS_H, canvasLogicalHeight + 480);
+      if (nextH === canvasLogicalHeight) {
+        showToast(`これ以上広げられません（最大 ${MAX_CANVAS_H}px）`);
+        return;
+      }
+      setCanvasHeight(nextH, true);
+      showToast(`下に余白を広げました（現在 ${canvasLogicalHeight}px・書いた内容はそのまま保持）`);
     });
 
     document.getElementById("undoBtn").addEventListener("click", () => {
@@ -1765,9 +1845,10 @@
       const footerH = memo ? 54 : 0;
 
       const out = document.createElement("canvas");
-      const scale = 2;
-      out.width = drawW * scale;
-      out.height = (headerH + drawH + footerH) * scale;
+      const totalH = headerH + drawH + footerH;
+      const scale = safeCanvasScale(drawW, totalH, 2);
+      out.width = Math.floor(drawW * scale);
+      out.height = Math.floor(totalH * scale);
       const octx = out.getContext("2d");
       octx.setTransform(scale, 0, 0, scale, 0, 0);
 
@@ -2065,8 +2146,21 @@
         if (savedProb && (savedProb.t || savedProb.b)) currentProblem = savedProb;
         const savedStrokes = JSON.parse(localStorage.getItem(K_STROKES) || "[]");
         if (Array.isArray(savedStrokes)) strokes = savedStrokes;
+        const savedH = parseInt(localStorage.getItem(K_CANVAS_H) || "0", 10);
+        if (savedH >= 520 && savedH <= MAX_CANVAS_H) {
+          canvasLogicalHeight = savedH;
+        } else {
+          // Migrate legacy 720px strokes smoothly to the taller 1200px default without vertical stretching
+          if (strokes.length > 0) {
+            rescaleStrokeY(strokes, LEGACY_CANVAS_H / DEFAULT_CANVAS_H);
+            localStorage.setItem(K_STROKES, JSON.stringify(strokes));
+          }
+          canvasLogicalHeight = DEFAULT_CANVAS_H;
+          localStorage.setItem(K_CANVAS_H, String(DEFAULT_CANVAS_H));
+        }
       } catch (_) {}
 
+      syncHeightSelectUI();
       renderRecentDropdown();
       renderProblem();
       updateDriveLinkUI();
